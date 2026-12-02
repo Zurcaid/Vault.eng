@@ -30,6 +30,7 @@ abstract contract ProtocolScriptBase is Script {
         address usdt;
         address gbpt;
         address secondaryMarket;
+        address reserveAttestation;
     }
 
     struct DemoWallets {
@@ -176,11 +177,13 @@ abstract contract ProtocolScriptBase is Script {
         d.usdt = vm.parseJsonAddress(json, ".contracts.usdt");
         d.gbpt = vm.parseJsonAddress(json, ".contracts.gbpt");
         d.secondaryMarket = vm.parseJsonAddress(json, ".contracts.secondaryMarket");
+        d.reserveAttestation = vm.parseJsonAddress(json, ".contracts.reserveAttestation");
 
         require(d.identityRegistry != address(0), "ProtocolScriptBase: zero identityRegistry");
         require(d.complianceEngine != address(0), "ProtocolScriptBase: zero complianceEngine");
         require(d.eurt != address(0) && d.usdt != address(0) && d.gbpt != address(0), "ProtocolScriptBase: zero token");
         require(d.secondaryMarket != address(0), "ProtocolScriptBase: zero secondaryMarket");
+        require(d.reserveAttestation != address(0), "ProtocolScriptBase: zero reserveAttestation");
     }
 
     /// @notice Interpreta `FUND_DEMO_WALLETS_ETH` (em ETH decimal, ex.: `"0.001"`, `"0.001 eth"`, `"0.001 ether"` -> wei).

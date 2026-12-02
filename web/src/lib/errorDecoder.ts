@@ -9,6 +9,7 @@ import {
   ComplianceEngineAbi,
   IdentityRegistryAbi,
   RegulatedTokenAbi,
+  ReserveAttestationAbi,
   SecondaryMarketAbi,
 } from "@/abi";
 
@@ -20,6 +21,7 @@ export const PROTOCOL_COMBINED_ABI = [
   ...ComplianceEngineAbi,
   ...SecondaryMarketAbi,
   ...IdentityRegistryAbi,
+  ...ReserveAttestationAbi,
 ] as const;
 
 export interface DecodedProtocolError {
@@ -75,8 +77,33 @@ const EXTRA_CONTRACT_ERRORS: Readonly<
   AccessControlUnauthorizedAccount: {
     ruleName: "Controle de Acesso (RBAC)",
     titlePtBr: "Carteira sem permissão administrativa",
-    messagePtBr: "A carteira assinante não possui o papel (COMPLIANCE_ROLE ou GOVERNANCE_ROLE) exigido por esta operação.",
-    actionPtBr: "Use o Modo Sandbox com perfil Admin/Compliance ou conecte a carteira deployer autorizada.",
+    messagePtBr:
+      "A carteira assinante não possui o papel (COMPLIANCE_ROLE, GOVERNANCE_ROLE ou ATTESTER_ROLE) exigido por esta operação.",
+    actionPtBr:
+      "Use o Modo Sandbox com perfil Admin/Compliance ou conecte a carteira deployer autorizada.",
+  },
+  InvalidTokenAddress: {
+    ruleName: "Prova de Lastro (ReserveAttestation)",
+    titlePtBr: "Endereço de token regulado inválido",
+    messagePtBr:
+      "O endereço de token informado para atestação ou watchdog de lastro é inválido ou nulo.",
+    actionPtBr: "Selecione um token regulado válido (EURt, USDt ou GBPt).",
+  },
+  InvalidReportHash: {
+    ruleName: "Prova de Lastro (ReserveAttestation)",
+    titlePtBr: "Hash do relatório técnico inválido",
+    messagePtBr:
+      "A publicação de atestação exige um hash criptográfico (bytes32) não nulo do relatório técnico off-chain.",
+    actionPtBr:
+      "Informe um hash keccak256 válido do documento técnico de custódia (Zero PII).",
+  },
+  InvalidValidityWindow: {
+    ruleName: "Prova de Lastro (ReserveAttestation)",
+    titlePtBr: "Janela de validade da atestação inválida",
+    messagePtBr:
+      "O timestamp de expiração (validUntil) precisa ser estritamente posterior ao horário atual do bloco na rede.",
+    actionPtBr:
+      "Defina uma validade futura (ex.: +30 dias) para publicar a atestação de lastro.",
   },
   ERC20InsufficientBalance: {
     ruleName: "Saldo ERC-20",

@@ -13,7 +13,8 @@ Nenhuma chave única deve acumular funções operacionais de compliance, emissã
 | **`DEFAULT_ADMIN_ROLE`** | `0x0000...0000` (OpenZeppelin) | Conceder e revogar os demais papéis (`grantRole`, `revokeRole`). | Em produção: **Multisig (ex.: Safe 3/5) + Timelock**. Não executa operações cotidianas de KYC ou `mint`. |
 | **`COMPLIANCE_ROLE`** | `keccak256("COMPLIANCE_ROLE")` | Cadastrar/atualizar carteiras no `IdentityRegistry`, definir `lockupUntil` e `kycExpiresAt`, revogar carteiras (`revokeIdentity`), gerenciar `allowedJurisdictions`. | Não pode emitir/queimar tokens nem trocar o `ComplianceEngine`. |
 | **`ISSUER_ROLE`** | `keccak256("ISSUER_ROLE")` | Executar `mint` (emissão primária) e `burn` (resgate/queima) no `RegulatedToken`. | Não pode aprovar carteiras nem relaxar regras de compliance (mesmo o `ISSUER_ROLE` sofre validação do `ComplianceEngine` e de `IReserveAttestation` no `mint`). |
-| **`GOVERNANCE_ROLE`** | `keccak256("GOVERNANCE_ROLE")` | Atualizar o ponteiro `complianceEngine` no token (`setComplianceEngine`), ajustar `maxConcentrationBps` e `enforceConcentrationOnMint`, gerenciar `setSystemExempt` (`SecondaryMarket` / `feeCollector`) e `setEscrowContract` (exclusivamente `SecondaryMarket`), pausar/despausar o token (`pause`/`unpause`), conectar `reserveAttestation` (`setReserveAttestation`), atualizar spreads/collector do `SecondaryMarket`. | Separa mudanças estruturais de protocolo da operação diária de clientes e emissões. |
+| **`GOVERNANCE_ROLE`** | `keccak256("GOVERNANCE_ROLE")` | Atualizar o ponteiro `complianceEngine` no token (`setComplianceEngine`), ajustar `maxConcentrationBps` e `enforceConcentrationOnMint`, gerenciar `setSystemExempt` (`SecondaryMarket` / `feeCollector`) e `setEscrowContract` (exclusivamente `SecondaryMarket`), pausar/despausar o token (`pause`/`unpause`), conectar `reserveAttestation` (`setReserveAttestation`), habilitar pausa automática de lastro (`setAutoPauseEnabled`), atualizar spreads/collector do `SecondaryMarket`. | Separa mudanças estruturais de protocolo da operação diária de clientes e emissões. |
+| **`ATTESTER_ROLE`** *(Fase 8)* | `keccak256("ATTESTER_ROLE")` | Publicar atestações técnicas de lastro (`attestReserve` / `publishAttestation`) no `ReserveAttestation` (Zero PII: saldo em custódia, validade e `reportHash`). | Não pode emitir/queimar tokens, aprovar identidades nem despausar tokens (`unpause()` permanece exclusivo da governança humana). |
 
 ### Matriz de Permissões por Contrato
 
@@ -30,6 +31,9 @@ Nenhuma chave única deve acumular funções operacionais de compliance, emissã
 | `pause` / `unpause` | `RegulatedToken` | Não | Não | Não | **Sim** | Não |
 | `mint` / `burn` | `RegulatedToken` | Não | Não | **Sim** | Não | Não |
 | `setFeeConfig` / `setPairAllowed` | `SecondaryMarket` | Não | Não | Não | **Sim** | Não |
+| `setAutoPauseEnabled` *(política de auto-pausa)* | `ReserveAttestation` | Não | Não | Não | **Sim** | Não |
+| `attestReserve` / `publishAttestation` *(requer `ATTESTER_ROLE`)* | `ReserveAttestation` | Não | Não | Não | Não *(ATTESTER)* | Não |
+| `checkAndEnforceReserve` *(watchdog)* | `ReserveAttestation` | Sim | Sim | Sim | Sim | **Sim (permissionless)** |
 | `simulateTransfer` / `canTransfer` | `ComplianceEngine` | Sim | Sim | Sim | Sim | **Sim (`view`)** |
 | `auditTransferAttempt` | `ComplianceEngine` | Sim | Sim | Sim | Sim | **Sim (opt-in)** |
 
@@ -89,6 +93,10 @@ Toda alteração de estado regulatório no protocolo segue o mesmo padrão (quem
 - **`RegulatedToken`:**
   - `ComplianceEngineUpgraded(uint256 indexed version, address indexed oldEngine, address indexed newEngine, string reason, address updatedBy, uint64 timestamp)`
   - `ReserveAttestationUpdated(address indexed oldAttestation, address indexed newAttestation, string reason, address updatedBy, uint64 timestamp)`
+- **`ReserveAttestation` (Fase 8):**
+  - `ReserveAttested(address indexed token, uint256 attestedReserve, uint64 validUntil, address indexed auditor, bytes32 reportHash, uint64 timestamp)`
+  - `AutoPausePolicyUpdated(address indexed token, bool enabled, address indexed governance, string reason, uint64 timestamp)`
+  - `AutoPauseTriggered(address indexed token, AutoPauseReason indexed reason, uint256 currentSupply, uint256 attestedReserve, uint64 validUntil, address indexed triggeredBy, uint64 timestamp)`
 
 ---
 
@@ -169,17 +177,16 @@ flowchart TD
 
 ---
 
-## 5. Gancho Arquitetural Futuro: Prova de Lastro (`IReserveAttestation` + `Pausable`)
+## 5. Módulo Plug-in de Prova de Lastro (`ReserveAttestation` + `Pausable` — Fase 8 Concluída)
 
-Conforme previsto na arquitetura do projeto, o `RegulatedToken` nasce preparado para acoplar o módulo de Prova de Lastro (Fase 8) **sem qualquer refatoração ou redeployment do token**:
+Conforme previsto na arquitetura do projeto, o módulo concreto **`ReserveAttestation.sol`** foi implementado na Fase 8 e acoplado ao `RegulatedToken` **sem qualquer alteração nos 4 contratos centrais auditados** (consulte [`docs/07-prova-de-lastro-e-pausa-automatica.md`](./07-prova-de-lastro-e-pausa-automatica.md)):
 
-1. **Estado Inicial (Fases 1 a 7):**
-   - `IReserveAttestation public reserveAttestation = IReserveAttestation(address(0));`
-   - Enquanto `address(reserveAttestation) == address(0)`, a Regra 5 (`RESERVE_ATTESTATION_INVALID`, código `13`) é inativa e `mint()` valida normalmente `to` no `ComplianceEngine`.
-2. **Ativação Futura (Fase 8):**
-   - Implanta-se o contrato concreto `ReserveAttestation` (que armazena `attestedReserve`, `attestedAt`, `validUntil`, `auditor` e `reportHash` por token).
-   - **Requisito obrigatório de interface (ERC-165):** O contrato `ReserveAttestation` da Fase 8 **deve implementar `ERC165`** (ex.: herdando `ERC165` ou `AccessControl`) e retornar `true` em `supportsInterface(type(IReserveAttestation).interfaceId)`. `RegulatedToken.setReserveAttestation()` valida esse suporte via `ERC165Checker.supportsInterface`, rejeitando EOAs ou contratos incompatíveis com `InvalidReserveAttestation(candidate)` antes de alterar o ponteiro.
-   - `GOVERNANCE_ROLE` chama `token.setReserveAttestation(attestationAddress, "Enable PoR v1")`, emitindo `ReserveAttestationUpdated`.
-3. **Enforcement Automático no `mint`:**
+1. **Acoplamento Validado via ERC-165:**
+   - `ReserveAttestation` herda `AccessControl` (com `ERC165`) e declara `supportsInterface(type(IReserveAttestation).interfaceId) == true`.
+   - `GOVERNANCE_ROLE` conecta o módulo via `token.setReserveAttestation(attestationAddress, "Attach Phase 8 ReserveAttestation module")`, emitindo `ReserveAttestationUpdated`.
+2. **Proteção Preventiva no `mint` (Regra 5 — Código `13` / `0x1000`):**
    - Toda tentativa de emissão (`from == address(0)`) consulta `reserveAttestation.isReserveValid(address(this), totalSupply() + amount)`.
-   - Se a atestação estiver **expirada** (`block.timestamp >= validUntil`) ou o **lastro em custódia for insuficiente** (`attestedReserve < totalSupply() + amount`), o `mint` reverte com `ReserveAttestationInvalid` (código `13`), e o `GOVERNANCE_ROLE` (ou o próprio módulo via rotina de guarda) pode acionar `pause()` no token em caso de divergência crítica.
+   - Se a atestação estiver expirada (`block.timestamp >= validUntil`) ou o lastro for insuficiente (`attestedReserve < totalSupply() + amount`), o `mint` reverte com `ReserveAttestationInvalid`.
+3. **Pausa Automática em Déficit/Expiração + Recuperação Manual (Least Privilege):**
+   - Quando `autoPauseEnabled[token] == true` e `ReserveAttestation` possui `GOVERNANCE_ROLE` no token, publicar déficit ou acionar o watchdog *permissionless* `checkAndEnforceReserve(token)` em déficit/expiração chama `token.pause()` e emite `AutoPauseTriggered`.
+   - Por privilégio mínimo, `ReserveAttestation` **jamais** expõe ou chama `unpause()`. A retomada requer nova atestação válida + `unpause()` manual pela governança humana.

@@ -39,11 +39,11 @@ Ou passo a passo no terminal (útil para acompanhar cada etapa individualmente):
 # Carrega variáveis do .env na sessão atual do terminal
 set -a && source .env && set +a
 
-# 1. Deploy + verificação automática no Basescan via Etherscan API v2 (grava deployedBlock)
+# 1. Deploy + verificação automática no Basescan via Etherscan API v2 (inclui ReserveAttestation Fase 8 e deployedBlock)
 (cd contracts && forge script script/DeployProtocol.s.sol:DeployProtocol \
   --rpc-url base_sepolia --broadcast --verify)
 
-# 2. Seed determinístico das carteiras sintéticas W1..W9 (sem backdoors; W5/W9 recebem TTL curto apenas na Etapa C)
+# 2. Seed determinístico (Etapa A.5 publica lastro 1:1 de 10.000 por ativo ANTES do mint; W5/W9 recebem TTL curto na Etapa C)
 (cd contracts && forge script script/SeedProtocol.s.sol:SeedProtocol \
   --rpc-url base_sepolia --broadcast)
 
@@ -105,6 +105,7 @@ Os hashes das Provas B1 e B2 são impressos diretamente pelo `scripts/broadcast-
 | **RegulatedToken (USDt)** | Dólar Tokenizado (`6` dec) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
 | **RegulatedToken (GBPt)** | Libra Tokenizada (`6` dec) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
 | **SecondaryMarket** | Escrow + DvP (`50/50/50 bps`) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
+| **ReserveAttestation** | Prova de Lastro + Pausa Automática (Fase 8) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
 | **FeeCollector** | Coletor dedicado de spread (`100 bps`) | `_A preencher pós-deploy_` | EOA / Tesouraria | `https://sepolia.basescan.org/address/<addr>` |
 
 ---

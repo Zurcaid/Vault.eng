@@ -5,7 +5,9 @@ import {
   encodeFunctionData,
   http,
   isAddress,
+  keccak256,
   maxUint256,
+  stringToHex,
   type Account,
   type Address,
   type Chain,
@@ -17,6 +19,7 @@ import {
   ComplianceEngineAbi,
   IdentityRegistryAbi,
   RegulatedTokenAbi,
+  ReserveAttestationAbi,
   SecondaryMarketAbi,
 } from "@/abi";
 import {
@@ -50,6 +53,12 @@ const MAX_DURATION_SECONDS = 30n * 86_400n;
 const MAX_LOCKUP_SECONDS = 30n * 86_400n;
 const MIN_KYC_DAYS = 1n;
 const MAX_KYC_DAYS = 730n;
+const RESERVE_ATTESTATION_PRESETS = new Set([
+  "HEALTHY_100",
+  "HEALTHY_120",
+  "DEFICIT_95",
+]);
+const RESERVE_VALIDITY_SECONDS = 30n * 86_400n;
 const PROTECTED_BASE_JURISDICTIONS = new Set([76, 620, 276]);
 const ALLOWED_REVOKE_REASONS = new Set<string>([
   "DEMO_REVOKED_WALLET",
@@ -448,11 +457,13 @@ export async function POST(req: NextRequest) {
     "setLockup",
     "setJurisdictionAllowed",
     "togglePause",
+    "publishAttestation",
   ]);
 
   const USER_ACTIONS = new Set([
     "transfer",
     "auditTransferAttempt",
+    "checkAndEnforceReserve",
     "createOffer",
     "submitBid",
     "acceptBid",
@@ -470,22 +481,37 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Rejeita explicitamente tentativas de executar ações administrativas com persona não-ADMIN (HTTP 403)
+  if (
+    ADMIN_ACTIONS.has(action) &&
+    typeof body.persona === "string" &&
+    body.persona.trim().length > 0 &&
+    body.persona.trim().toUpperCase() !== "ADMIN"
+  ) {
+    return jsonError(
+      `A ação administrativa '${action}' é restrita exclusivamente à persona 'ADMIN'.`,
+      403,
+    );
+  }
+
   const requestedPersona = ADMIN_ACTIONS.has(action)
     ? ("ADMIN" as SandboxPersonaId)
     : ((typeof body.persona === "string"
         ? body.persona.trim().toUpperCase()
-        : action === "auditTransferAttempt"
+        : action === "auditTransferAttempt" || action === "checkAndEnforceReserve"
           ? "ADMIN"
           : "W1") as SandboxPersonaId);
 
   // FIN-01: bloqueia persona ADMIN em ações de usuário (transfer e mercado secundário),
-  // permitindo ADMIN exclusivamente em ADMIN_ACTIONS e auditTransferAttempt.
+  // permitindo ADMIN exclusivamente em ADMIN_ACTIONS, auditTransferAttempt e checkAndEnforceReserve.
   const allowsAdminPersona =
-    ADMIN_ACTIONS.has(action) || action === "auditTransferAttempt";
+    ADMIN_ACTIONS.has(action) ||
+    action === "auditTransferAttempt" ||
+    action === "checkAndEnforceReserve";
   if (!allowsAdminPersona) {
     if (requestedPersona === "ADMIN") {
       return jsonError(
-        "A persona 'ADMIN' é restrita a ações administrativas e auditoria. Para transferências e mercado secundário no Modo Sandbox, utilize W1..W9.",
+        "A persona 'ADMIN' é restrita a ações administrativas, auditoria e watchdog. Para transferências e mercado secundário no Modo Sandbox, utilize W1..W9.",
         403,
       );
     }
@@ -499,6 +525,16 @@ export async function POST(req: NextRequest) {
         400,
       );
     }
+  } else if (
+    requestedPersona !== "ADMIN" &&
+    !DEMO_WALLET_IDS.includes(
+      requestedPersona as (typeof DEMO_WALLET_IDS)[number],
+    )
+  ) {
+    return jsonError(
+      `Persona '${String(requestedPersona)}' inválida para '${action}'. Utilize W1..W9 ou ADMIN.`,
+      400,
+    );
   }
 
   // FIN-02: valida whitelist estrita de `reason` em `revokeIdentity` (Zero PII) antes de RPC/deploy
@@ -1344,7 +1380,18 @@ export async function POST(req: NextRequest) {
           String(body.token ?? "EURt"),
         );
         if (!tokenMeta) return jsonError("Token inválido (use EURt, USDt ou GBPt).");
-        const shouldPause = Boolean(body.paused);
+
+        let shouldPause: boolean;
+        if (typeof body.paused === "boolean") {
+          shouldPause = body.paused;
+        } else {
+          const currentlyPaused = await publicClient.readContract({
+            address: tokenMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "paused",
+          });
+          shouldPause = !currentlyPaused;
+        }
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({
@@ -1366,7 +1413,185 @@ export async function POST(req: NextRequest) {
             decodedError: null,
             message: shouldPause
               ? `Ativo ${tokenMeta.symbol} pausado globalmente por medida de segurança.`
-              : `Movimentações de ${tokenMeta.symbol} retomadas com sucesso.`,
+              : `Movimentações de ${tokenMeta.symbol} retomadas manualmente pela governança.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 8. PROVA DE LASTRO (FASE 8): publishAttestation (ADMIN) & checkAndEnforceReserve
+      // =======================================================================
+      if (action === "publishAttestation") {
+        if (!contracts.reserveAttestation) {
+          return jsonError(
+            "O módulo ReserveAttestation ainda não está implantado nesta rede.",
+            400,
+          );
+        }
+
+        const tokenMeta = resolveTokenAddress(
+          chainId,
+          String(body.token ?? "EURt"),
+        );
+        if (!tokenMeta) {
+          return jsonError("Token inválido (use EURt, USDt ou GBPt).");
+        }
+
+        const preset =
+          typeof body.preset === "string" ? body.preset.trim().toUpperCase() : "";
+        if (!RESERVE_ATTESTATION_PRESETS.has(preset)) {
+          return jsonError(
+            "Preset de atestação inválido. Utilize HEALTHY_100, HEALTHY_120 ou DEFICIT_95.",
+            400,
+          );
+        }
+
+        // Deriva lastro e reportHash estritamente no servidor (Zero PII / Anti-Abuso)
+        const [totalSupply, latestBlock, wasPausedBefore] = await Promise.all([
+          publicClient.readContract({
+            address: tokenMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "totalSupply",
+          }),
+          publicClient.getBlock({ blockTag: "latest" }),
+          publicClient.readContract({
+            address: tokenMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "paused",
+          }),
+        ]);
+
+        if (totalSupply === 0n) {
+          return jsonError(
+            "Token ainda sem oferta circulante para simulação de lastro.",
+            400,
+          );
+        }
+
+        const wallTs = BigInt(Math.floor(Date.now() / 1000));
+        const nowTs = latestBlock.timestamp > wallTs ? latestBlock.timestamp : wallTs;
+        const validUntil = nowTs + RESERVE_VALIDITY_SECONDS;
+
+        let attestedReserve: bigint;
+        let presetTag: string;
+        if (preset === "HEALTHY_120") {
+          attestedReserve = (totalSupply * 120n) / 100n;
+          presetTag = "120";
+        } else if (preset === "DEFICIT_95") {
+          attestedReserve = (totalSupply * 95n) / 100n;
+          presetTag = "95";
+        } else {
+          attestedReserve = totalSupply;
+          presetTag = "100";
+        }
+
+        const reportHash = keccak256(
+          stringToHex(
+            `SANDBOX_ATTEST_${presetTag}_${tokenMeta.symbol.toUpperCase()}_${latestBlock.number.toString()}`,
+          ),
+        );
+
+        await publicClient.simulateContract({
+          address: contracts.reserveAttestation,
+          abi: ReserveAttestationAbi,
+          functionName: "publishAttestation",
+          args: [tokenMeta.address, attestedReserve, validUntil, reportHash],
+          account,
+        });
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.reserveAttestation,
+          abi: ReserveAttestationAbi,
+          functionName: "publishAttestation",
+          args: [tokenMeta.address, attestedReserve, validUntil, reportHash],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        let responseMessage: string;
+        if (preset === "DEFICIT_95") {
+          const isPausedAfter = await publicClient.readContract({
+            address: tokenMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "paused",
+          });
+          if (!wasPausedBefore && isPausedAfter) {
+            responseMessage = `Atestação de déficit (95%) publicada para ${tokenMeta.symbol}. A pausa automática foi acionada on-chain.`;
+          } else if (wasPausedBefore && isPausedAfter) {
+            responseMessage = `Atestação de déficit (95%) publicada para ${tokenMeta.symbol}. O token já estava pausado on-chain.`;
+          } else {
+            responseMessage = `Atestação de déficit (95%) publicada para ${tokenMeta.symbol}. A política de auto-pausa está desabilitada; novos mints permanecem bloqueados (Código 13).`;
+          }
+        } else if (preset === "HEALTHY_120") {
+          responseMessage = `Lastro de ${tokenMeta.symbol} reatestado com folga de 120% (validade +30 dias). Se o ativo estiver pausado, requer despausa manual da governança.`;
+        } else {
+          responseMessage = `Lastro de ${tokenMeta.symbol} reatestado em 100% (validade +30 dias). Se o ativo estiver pausado, requer despausa manual da governança.`;
+        }
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: responseMessage,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (action === "checkAndEnforceReserve") {
+        if (!contracts.reserveAttestation) {
+          return jsonError(
+            "O módulo ReserveAttestation ainda não está implantado nesta rede.",
+            400,
+          );
+        }
+
+        const tokenMeta = resolveTokenAddress(
+          chainId,
+          String(body.token ?? "EURt"),
+        );
+        if (!tokenMeta) {
+          return jsonError("Token inválido (use EURt, USDt ou GBPt).");
+        }
+
+        const sim = await publicClient.simulateContract({
+          address: contracts.reserveAttestation,
+          abi: ReserveAttestationAbi,
+          functionName: "checkAndEnforceReserve",
+          args: [tokenMeta.address],
+          account,
+        });
+        const willAutoPause = Boolean(sim.result);
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.reserveAttestation,
+          abi: ReserveAttestationAbi,
+          functionName: "checkAndEnforceReserve",
+          args: [tokenMeta.address],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: willAutoPause
+              ? `Watchdog permissionless (${requestedPersona}) detectou violação de lastro/validade e pausou ${tokenMeta.symbol} automaticamente.`
+              : `Watchdog permissionless (${requestedPersona}) executado com sucesso: ${tokenMeta.symbol} já estava saudável ou pausado (idempotente).`,
           } satisfies SandboxExecuteResponse,
           { status: 200, headers: { "Cache-Control": "no-store" } },
         );

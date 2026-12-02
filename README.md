@@ -21,8 +21,9 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 │   ├── 02-matriz-decisoes.md        # Códigos 0..13, bitmask, 16 erros de mercado e cenários M1..M6
 │   ├── 03-modelo-economico.md       # Penalidade linear, Corredor Ganha-Ganha e máquina de estados DvP
 │   ├── 04-governanca-e-auditoria.md # RBAC (AccessControl v5), upgrade ERC-165 e trilha de bloqueios
-│   ├── 05-invariantes-e-testes.md   # Catálogo formal INV-01..INV-07, stateless fuzzing e evidências Foundry
-│   └── 06-deploy-e-provas-onchain.md # Guia Base Sepolia / Sepolia, provas on-chain e evidência Anvil
+│   ├── 05-invariantes-e-testes.md   # Catálogo formal INV-01..INV-08, stateless fuzzing e evidências Foundry
+│   ├── 06-deploy-e-provas-onchain.md # Guia Base Sepolia / Sepolia, provas on-chain e evidência Anvil
+│   └── 07-prova-de-lastro-e-pausa-automatica.md # Módulo Fase 8 ReserveAttestation, auto-pausa e recuperação manual
 ├── shared/                          # Pacote interno "@rwa/shared" (catálogo de erros + cálculo econômico)
 ├── contracts/                       # Workspace Foundry (Solidity 0.8.24 / cancun + OpenZeppelin v5.1.0)
 ├── web/                             # Frontend Next.js 15 (App Router + Tailwind v4 + wagmi v2 + viem)
@@ -74,7 +75,7 @@ Comandos úteis adicionais:
 * **`ComplianceEngine`**: avalia as 4 regras em ordem fixa e expõe `validateTransfer()`, `simulateTransfer()`, `canTransfer()` e `auditTransferAttempt()`.
 * **`RegulatedToken` (ERC-20)**: intercepta toda movimentação em `_update()` (cobrindo `transfer`, `transferFrom`, emissão e queima) e já nasce com gancho opcional (`IReserveAttestation`) para plugar a prova de lastro posteriormente.
 * **`SecondaryMarket`**: gerencia ofertas, propostas e liquidação atômica (DvP), revalidando a elegibilidade das carteiras no momento exato da execução.
-* **`ReserveAttestation` *(Opcional — Fase 8)***: registra atestações de lastro (emissor, data, validade e saldo em custódia) e pausa novas emissões em caso de divergência ou expiração.
+* **`ReserveAttestation` *(Fase 8 — Concluído)***: módulo plug-in ERC-165 (`contracts/src/ReserveAttestation.sol`) que registra atestações técnicas de lastro (Zero PII), bloqueia novas emissões descobertas/expiradas (Código `13`), aciona pausa automática em déficit ou expiração (incluindo watchdog *permissionless*) e exige recuperação manual (`unpause()`) por `GOVERNANCE_ROLE`.
 
 ### Tecnologias Fixadas
 * **Contratos e Testes:** Solidity `0.8.24` (`cancun`), OpenZeppelin Contracts `v5.1.0`, `forge-std` `v1.9.7` e Foundry `v1.10.1` (`forge`, `anvil`, `cast`).
@@ -125,8 +126,8 @@ Comandos úteis adicionais:
 - [X] Construir aba de **Mercado Secundário** com listagem de ofertas, criação de propostas, memória de cálculo visível e histórico via eventos.
 - [X] Construir **Simulador de Compliance** e **Painel de Auditoria** (com suporte opcional ao modo Sandbox ao vivo).
 
-### Fase 8: Nível Difícil *(Opcional — Adicionável Posteriormente)*
-- [ ] Implementar o contrato `ReserveAttestation` (emissor, data, validade e saldo em custódia).
-- [ ] Conectar o endereço ao `RegulatedToken` via `setReserveAttestation()`.
-- [ ] Validar pausa automática de emissões (`mint`) quando o lastro for insuficiente ou a atestação expirar.
-- [ ] Adicionar testes dedicados e painel de auditoria de lastro no frontend.
+### Fase 8: Nível Difícil *(Prova de Lastro + Pausa Automática — Concluída)*
+- [X] Implementar o contrato `ReserveAttestation.sol` (ERC-165, `ATTESTER_ROLE`/`GOVERNANCE_ROLE`, pausa automática em déficit e watchdog *permissionless* `checkAndEnforceReserve`).
+- [X] Conectar o endereço ao `RegulatedToken` (`EURt`, `USDt`, `GBPt`) via `setReserveAttestation()` no `DeployProtocol.s.sol` e publicar lastro 1:1 inicial no `SeedProtocol.s.sol` sem modificar os 4 contratos centrais auditados.
+- [X] Validar bloqueio preventivo de emissões (`mint`, Código `13`) e pausa automática em déficit ou expiração com recuperação institucional manual-only.
+- [X] Adicionar suíte completa de testes unitários, fuzzing (`FUZZ-06`/`FUZZ-07`), invariante `INV-08`, ações seguras no Modo Sandbox, painel interativo na Aba 4 e documentação em [`docs/07-prova-de-lastro-e-pausa-automatica.md`](./docs/07-prova-de-lastro-e-pausa-automatica.md).

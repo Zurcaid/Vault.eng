@@ -1,7 +1,7 @@
 # 05 — Catálogo Formal de Invariantes, Fuzzing e Evidências de Testes
 
 > [!IMPORTANT]
-> **Escopo de Verificação:** Este documento formaliza as propriedades de segurança (*stateless fuzzing* e *stateful invariants*) comprovadas sobre os contratos `IdentityRegistry`, `ComplianceEngine`, `RegulatedToken` (`EURt` / `USDt`) e `SecondaryMarket`, sem qualquer alteração na lógica de produção em `contracts/src/` após a Fase 4.
+> **Escopo de Verificação:** Este documento formaliza as propriedades de segurança (*stateless fuzzing* e *stateful invariants*) comprovadas sobre os contratos `IdentityRegistry`, `ComplianceEngine`, `RegulatedToken` (`EURt` / `USDt` / `GBPt`), `SecondaryMarket` e o módulo plug-in da Fase 8 `ReserveAttestation`, preservando integralmente intactos os 4 contratos centrais auditados (`git diff` vazio).
 
 ---
 
@@ -11,9 +11,9 @@ A suíte automatizada em Foundry (`solc 0.8.24` / `cancun`) é estruturada em **
 
 ```mermaid
 flowchart TB
-    L4["Camada 4 — Stateful Invariants com Handler<br/>ProtocolHandler + ProtocolInvariants.t.sol<br/>128 runs x 50 depth = 6.400 chamadas | INV-01..INV-07"]
-    L3["Camada 3 — Stateless Fuzzing (Entradas Bounded)<br/>ComplianceFuzz.t.sol + EconomicsFuzz.t.sol<br/>5 propriedades x 256 runs = 1.280 execuções"]
-    L2["Camada 2 — Unitários, Fronteiras, Multi-falha e Regressão<br/>IdentityRegistry, ComplianceEngine, RegulatedToken, SecondaryMarket<br/>93 testes (códigos 0..13, M1..M6, DvP, AUD-01..AUD-06)"]
+    L4["Camada 4 — Stateful Invariants com Handlers<br/>ProtocolInvariants.t.sol + ReserveAttestationInvariants.t.sol<br/>2 campanhas x 128 runs x 50 depth = 12.800 chamadas | INV-01..INV-08"]
+    L3["Camada 3 — Stateless Fuzzing (Entradas Bounded)<br/>ComplianceFuzz + EconomicsFuzz + ReserveAttestationFuzz<br/>7 propriedades x 256 runs = 1.792 execuções"]
+    L2["Camada 2 — Unitários, Fronteiras, Multi-falha e Regressão<br/>IdentityRegistry, ComplianceEngine, RegulatedToken, SecondaryMarket, ReserveAttestation<br/>103 testes (códigos 0..13, M1..M6, DvP, PoR + auto-pausa, AUD-01..AUD-06)"]
     L1["Camada 1 — Smoke Tests & Integridade de Ambiente<br/>SetupSmoke.t.sol — 4 testes (ERC-165, OZ v5, TestWallets W1..W9)"]
 
     L4 --> L3 --> L2 --> L1
@@ -22,15 +22,15 @@ flowchart TB
 | Camada | Diretório / Arquivos | Objetivo Principal | Cobertura Atual |
 |---|---|---|---:|
 | **1. Smoke** | `contracts/test/SetupSmoke.t.sol` | Validar OpenZeppelin v5, ERC-165 e determinismo de `W1..W9` | 4 testes |
-| **2. Unitários e Regressão** | `contracts/test/unit/*.t.sol` | Provar cada regra isolada (`0..13`), cenários multi-falha (`M1..M6`), fronteiras exatas, ciclo DvP, concorrência e regressões de auditoria (`AUD-01..AUD-06`) | 93 testes |
-| **3. Stateless Fuzzing** | `contracts/test/fuzz/ComplianceFuzz.t.sol`, `EconomicsFuzz.t.sol` | Submeter funções críticas a entradas aleatórias *bounded* (incluindo `type(uint256).max`, `totalSupply == 0`, micro-lotes e taxas assimétricas `0..1000 bps`) | 5 testes × 256 runs (1.280 runs) |
-| **4. Stateful Invariants** | `contracts/test/invariant/ProtocolHandler.sol`, `ProtocolInvariants.t.sol` | Executar sequências arbitrárias de 18 ações combinando compliance, tempo, pausa, taxas e mercado secundário, verificando invariantes após cada transição | 6 invariantes formais (`INV-01..INV-06`) + `INV-07` + telemetria (128 runs × 50 depth = 6.400 chamadas) |
+| **2. Unitários e Regressão** | `contracts/test/unit/*.t.sol` | Provar cada regra isolada (`0..13`), cenários multi-falha (`M1..M6`), fronteiras exatas, ciclo DvP, concorrência, Prova de Lastro + Pausa Automática e regressões (`AUD-01..AUD-06`) | 103 testes |
+| **3. Stateless Fuzzing** | `contracts/test/fuzz/*.t.sol` | Submeter funções críticas (compliance, economia e prova de lastro/auto-pausa) a entradas aleatórias *bounded* | 7 testes × 256 runs (1.792 runs) |
+| **4. Stateful Invariants** | `contracts/test/invariant/*.t.sol` | Executar sequências arbitrárias combinando compliance, tempo, pausa, taxas, mercado secundário e prova de lastro, verificando invariantes após cada transição | 8 invariantes formais (`INV-01..INV-08`) + telemetria (12.800 chamadas) |
 
 ---
 
 ## 2. Catálogo Formal de Invariantes ("O que nunca pode acontecer")
 
-### 2.1 Invariantes *Stateful* do Protocolo (`INV-01` .. `INV-07`)
+### 2.1 Invariantes *Stateful* do Protocolo (`INV-01` .. `INV-08`)
 
 | ID | O que nunca pode acontecer (linguagem clara para banca) | Expressão / Propriedade Formal | Ameaça Mitigada | Teste Foundry que Prova | Resultado Real |
 |---|---|---|---|---|---|
@@ -41,8 +41,9 @@ flowchart TB
 | **INV-05** | **Nenhuma oferta pode ser liquidada duas vezes, nenhuma proposta pode ser paga ou reembolsada duas vezes, nenhum estado terminal pode reabrir e toda liquidação DvP conserva cada unidade atômica.** | $\forall o: \text{settledCount}[o] \le 1$; $\forall b: \text{outflowCount}[b] \le 1$; estados terminais imutáveis; e em todo `acceptBid`: $\text{sellerNet} + \text{sellerFee} + \text{buyerFee} = b.\text{totalEscrowed}$ com deltas exatos de saldos | Liquidação dupla, reembolso duplo, reentrância, reabertura de ordem, divergência de taxas DvP | `ProtocolInvariantsTest::invariant_INV05_OfferAndBidTerminalUniquenessAndDvPConservation` | **PASS** (128 runs / 6.400 calls) |
 | **INV-06** | **A simulação pré-voo (`simulateTransfer`), a consulta leve (`canTransfer`) e a execução estrita (`validateTransfer`) nunca podem divergir sobre o mesmo estado mutado.** | `simulateTransfer` nunca reverte; `canTransfer == (d.allowed, d.primaryCode, d.failureMask)`; `d.allowed == (d.failureMask == 0) == (d.primaryCode == 0)`; se bloqueado, `d.primaryCode == lsb(d.failureMask) + 1` e `validateTransfer` reverte com o seletor exato do *Custom Error* | UI exibindo diagnóstico inconsistente com o *revert* real, *Panic(0x11)* em valores extremos | `ProtocolInvariantsTest::invariant_INV06_ComplianceEngineParityAlwaysHolds` | **PASS** (128 runs / 6.400 calls) |
 | **INV-07** | **Nenhum fundo pode ficar permanentemente preso no `SecondaryMarket`, mesmo se vendedor e comprador forem revogados, tiverem KYC expirado, carência ativa, jurisdição bloqueada e par desabilitado.** | Após aplicar todas as condições adversas simultaneamente e executar drenagem (`cancelOffer`/`expireOffer`/`refundBid`): $\text{bal}_{\text{EURt}}(\text{market}) = 0$, $\text{bal}_{\text{USDt}}(\text{market}) = 0$ e $\forall a, T: \text{escrow}_T(a) = 0$ | Bloqueio permanente (*DoS* / *trapped funds*) de ativos em custódia após revogação ou desativação do par (**AUD-06**) | `ProtocolInvariantsTest::test_ZeroTrappedFundsUnderAdverseConditions` | **PASS** |
+| **INV-08** | **Com `ReserveAttestation` acoplado e auto-pausa ativa, jamais é possível cunhar acima do lastro atestado ou com atestação expirada; qualquer déficit/expiração acionado pausa o token atomicamente e nenhuma transferência altera saldos até reatestação + `unpause()` manual.** | `ghostViolationUnbackedMint == false` $\land$ `ghostViolationExpiredMint == false` $\land$ `ghostViolationWatchdogFailedToPause == false` $\land$ `ghostViolationAutoUnpause == false` $\land$ `ghostViolationTransferWhilePaused == false` $\land$ `getReserveHealth.healthy == isReserveValid(token, totalSupply)` | Emissão descoberta (fractional reserve não autorizado), emissão com prova vencida, falha de auto-pausa em déficit/expiração ou despausa automática insegura | `ReserveAttestationInvariantsTest::invariant_INV08_ReserveBackingAutoPauseAndManualRecovery` | **PASS** (128 runs / 6.400 calls) |
 
-### 2.2 Propriedades *Stateless Fuzzing* (`FUZZ-01` .. `FUZZ-05`)
+### 2.2 Propriedades *Stateless Fuzzing* (`FUZZ-01` .. `FUZZ-07`)
 
 | ID | Contrato Alvo | Propriedade Comprovada | Teste Foundry | Runs |
 |---|---|---|---|---:|
@@ -51,6 +52,8 @@ flowchart TB
 | **FUZZ-03** | `ComplianceEngine` | Em `mint` com `enforceConcentrationOnMint == true`, `_computeMintMaxAllowed` resolve exatamente $B + x \le \lfloor(S + x) \cdot \text{bps}/10\,000\rfloor$, inclusive em `totalSupply == 0` (`maxAllowedAmount == 0` para $\text{bps} < 10\,000$) | `ComplianceFuzzTest::testFuzz_ConcentrationMaxAllowedIsExactBoundary_Mint` | 256 |
 | **FUZZ-04** | `SecondaryMarket` | `calculateEarlyExitPenaltyBps`: $0 \le p \le 500$, $p(0) = 0$, $p(t \ge 150\text{d}) = 500$ e monotonicidade $t_1 \le t_2 \Rightarrow p(t_1) \le p(t_2)$ | `EconomicsFuzzTest::testFuzz_PenaltyBoundsAndMonotonicity` | 256 |
 | **FUZZ-05** | `SecondaryMarket` | `evaluateProposalEconomics`: conservação contábil de taxas (`sellerNet + sellerFee == grossTotal`, `buyerOutlay - buyerFee == grossTotal`, `platformFee == sellerFee + buyerFee`), selo verde apenas com `corridorOpen && sellerGain >= 0 && buyerGain >= 0` e precedência estrita de `ABAIXO_DO_PISO` | `EconomicsFuzzTest::testFuzz_EconomicsAccountingAndCorridorInvariants` | 256 |
+| **FUZZ-06** | `ReserveAttestation` + `ComplianceEngine` | Paridade absoluta entre `isReserveValid`, `simulateTransfer` (Código `13` / `0x1000`) e `RegulatedToken.mint` para combinações aleatórias de lastro, oferta, validade e tempo | `ReserveAttestationFuzzTest::testFuzz_ReserveValidityAndMintEnforcement` | 256 |
+| **FUZZ-07** | `ReserveAttestation` + `RegulatedToken` | Com `autoPauseEnabled == true` e `currentSupply > 0`, qualquer déficit ou expiração sempre pausa o token atomicamente (`publishAttestation` ou watchdog `checkAndEnforceReserve` permissionless) com `getReserveHealth.healthy == false` | `ReserveAttestationFuzzTest::testFuzz_AutoPauseAlwaysTriggersOnDeficitOrExpiry` | 256 |
 
 ---
 
@@ -114,10 +117,13 @@ forge test -vvv --root contracts
 | `ComplianceEngineTest` | `contracts/test/unit/ComplianceEngine.t.sol` | Unitário (Fase 3) | 34 | Códigos `0..13`, `M1..M6`, fronteiras, `auditTransferAttempt`, `isEscrowContract` | **PASS** |
 | `RegulatedTokenTest` | `contracts/test/unit/RegulatedToken.t.sol` | Unitário (Fase 3) | 14 | `_update()`, pausa canônica, upgrade ERC-165, gancho `IReserveAttestation` | **PASS** |
 | `SecondaryMarketTest` | `contracts/test/unit/SecondaryMarket.t.sol` | Unitário + Regressão (Fase 4) | 29 | Exemplo 30 EURt, 5 marcos temporais, DvP, concorrência, `AUD-01`, `AUD-06` | **PASS** |
+| `ReserveAttestationTest` | `contracts/test/unit/ReserveAttestation.t.sol` | Unitário (Fase 8) | 10 | ERC-165, RBAC, Código `13`, pausa automática déficit/perda total/expiração, déficit já pausado, watchdog, recuperação manual-only | **PASS** |
 | `ComplianceFuzzTest` | `contracts/test/fuzz/ComplianceFuzz.t.sol` | Stateless Fuzzing (Fase 5) | 3 | **3 × 256 runs = 768 runs** (`FUZZ-01..FUZZ-03`) | **PASS** |
 | `EconomicsFuzzTest` | `contracts/test/fuzz/EconomicsFuzz.t.sol` | Stateless Fuzzing (Fase 5) | 2 | **2 × 256 runs = 512 runs** (`FUZZ-04..FUZZ-05`) | **PASS** |
+| `ReserveAttestationFuzzTest` | `contracts/test/fuzz/ReserveAttestationFuzz.t.sol` | Stateless Fuzzing (Fase 8) | 2 | **2 × 256 runs = 512 runs** (`FUZZ-06..FUZZ-07`) | **PASS** |
 | `ProtocolInvariantsTest` | `contracts/test/invariant/ProtocolInvariants.t.sol` | Stateful Invariants + Drenagem + Telemetria (Fase 5) | 3 *(1 campanha com 7 `invariant_*` + 2 testes dedicados)* | **128 runs × 50 depth = 6.400 chamadas** (`reverts: 0`, `discards: 0`) + `INV-07` + telemetria | **PASS** |
-| **Total Geral** | **8 suítes** | **Fases 2–5** | **105 testes** | **97 unit/smoke + 1.280 fuzz runs + 6.400 invariant calls** | **100% PASS (0 warnings em `contracts/src/`)** |
+| `ReserveAttestationInvariantsTest` | `contracts/test/invariant/ReserveAttestationInvariants.t.sol` | Stateful Invariant `INV-08` + Ciclo Completo (Fase 8) | 2 *(1 invariante `INV-08` + 1 ciclo determinístico)* | **128 runs × 50 depth = 6.400 chamadas** (`INV-08`) + verificação determinística ponta a ponta | **PASS** |
+| **Total Geral** | **11 suítes** | **Fases 2–8** | **119 testes** | **107 unit/smoke + 1.792 fuzz runs + 12.800 invariant calls** | **100% PASS (0 warnings em `contracts/src/`)** |
 
 ### Distribuição Real das 6.400 Chamadas do `ProtocolHandler` (128 runs × 50 depth)
 

@@ -6,6 +6,7 @@ import {IdentityRegistry} from "../src/IdentityRegistry.sol";
 import {ComplianceEngine} from "../src/ComplianceEngine.sol";
 import {RegulatedToken} from "../src/RegulatedToken.sol";
 import {SecondaryMarket} from "../src/SecondaryMarket.sol";
+import {ReserveAttestation} from "../src/ReserveAttestation.sol";
 import {ProtocolScriptBase} from "./ProtocolScriptBase.sol";
 import {TestWallets} from "./TestWallets.sol";
 
@@ -87,6 +88,12 @@ contract DeployProtocol is ProtocolScriptBase {
             PRIMARY_FEE_BPS
         );
 
+        ReserveAttestation reserveAttestation = new ReserveAttestation(
+            deployer,
+            deployer,
+            deployer
+        );
+
         // 2. Governança obrigatória pós-deploy
         complianceEngine.setSystemExempt(address(market), true, "SecondaryMarket escrow contract");
         complianceEngine.setSystemExempt(feeCollector, true, "Protocol fee collector");
@@ -95,6 +102,11 @@ contract DeployProtocol is ProtocolScriptBase {
         market.setPairAllowed(address(eurt), address(usdt), true);
         market.setPairAllowed(address(gbpt), address(usdt), true);
         market.setPairAllowed(address(eurt), address(gbpt), true);
+
+        // 3. Acoplamento do módulo de Prova de Lastro (Fase 8) + Pausa Automática em EURt, USDt e GBPt
+        _attachReserveAttestation(reserveAttestation, eurt);
+        _attachReserveAttestation(reserveAttestation, usdt);
+        _attachReserveAttestation(reserveAttestation, gbpt);
 
         vm.stopBroadcast();
 
@@ -106,7 +118,8 @@ contract DeployProtocol is ProtocolScriptBase {
             eurt: address(eurt),
             usdt: address(usdt),
             gbpt: address(gbpt),
-            secondaryMarket: address(market)
+            secondaryMarket: address(market),
+            reserveAttestation: address(reserveAttestation)
         });
 
         _writeDeploymentJson(deployed, allowedJurisdictions);
@@ -124,7 +137,11 @@ contract DeployProtocol is ProtocolScriptBase {
         vm.serializeAddress(contractsKey, "usdt", d.usdt);
         vm.serializeAddress(contractsKey, "gbpt", d.gbpt);
         vm.serializeAddress(contractsKey, "secondaryMarket", d.secondaryMarket);
-        string memory contractsJson = vm.serializeAddress(contractsKey, "reserveAttestation", address(0));
+        string memory contractsJson = vm.serializeAddress(
+            contractsKey,
+            "reserveAttestation",
+            d.reserveAttestation
+        );
 
         uint256[] memory jurisdictionsUint = new uint256[](allowedJurisdictions.length);
         for (uint256 i = 0; i < allowedJurisdictions.length; ++i) {
@@ -167,5 +184,22 @@ contract DeployProtocol is ProtocolScriptBase {
         console2.log("USDt:             ", d.usdt);
         console2.log("GBPt:             ", d.gbpt);
         console2.log("SecondaryMarket:  ", d.secondaryMarket);
+        console2.log("ReserveAttest.:   ", d.reserveAttestation);
+    }
+
+    function _attachReserveAttestation(
+        ReserveAttestation reserveAttestation,
+        RegulatedToken token
+    ) private {
+        reserveAttestation.setAutoPauseEnabled(
+            address(token),
+            true,
+            "Initial reserve auto-pause policy"
+        );
+        token.grantRole(token.GOVERNANCE_ROLE(), address(reserveAttestation));
+        token.setReserveAttestation(
+            address(reserveAttestation),
+            "Attach Phase 8 ReserveAttestation module"
+        );
     }
 }

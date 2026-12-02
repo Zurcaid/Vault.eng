@@ -8,6 +8,7 @@ export { IReserveAttestationAbi } from "./IReserveAttestation";
 export { ISecondaryMarketAbi } from "./ISecondaryMarket";
 export { IdentityRegistryAbi } from "./IdentityRegistry";
 export { RegulatedTokenAbi } from "./RegulatedToken";
+export { ReserveAttestationAbi } from "./ReserveAttestation";
 export { SecondaryMarketAbi } from "./SecondaryMarket";
 
 import { ComplianceEngineAbi } from "./ComplianceEngine";
@@ -18,6 +19,7 @@ import { IReserveAttestationAbi } from "./IReserveAttestation";
 import { ISecondaryMarketAbi } from "./ISecondaryMarket";
 import { IdentityRegistryAbi } from "./IdentityRegistry";
 import { RegulatedTokenAbi } from "./RegulatedToken";
+import { ReserveAttestationAbi } from "./ReserveAttestation";
 import { SecondaryMarketAbi } from "./SecondaryMarket";
 
 export const CONTRACT_ABIS = {
@@ -29,5 +31,6 @@ export const CONTRACT_ABIS = {
   ISecondaryMarket: ISecondaryMarketAbi,
   IdentityRegistry: IdentityRegistryAbi,
   RegulatedToken: RegulatedTokenAbi,
+  ReserveAttestation: ReserveAttestationAbi,
   SecondaryMarket: SecondaryMarketAbi,
 } as const;

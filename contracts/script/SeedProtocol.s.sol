@@ -5,6 +5,7 @@ import {console2} from "forge-std/console2.sol";
 import {IdentityRegistry} from "../src/IdentityRegistry.sol";
 import {ComplianceEngine} from "../src/ComplianceEngine.sol";
 import {RegulatedToken} from "../src/RegulatedToken.sol";
+import {ReserveAttestation} from "../src/ReserveAttestation.sol";
 import {ProtocolScriptBase} from "./ProtocolScriptBase.sol";
 import {TestWallets} from "./TestWallets.sol";
 
@@ -50,6 +51,7 @@ contract SeedProtocol is ProtocolScriptBase {
 
     struct SeedTimestamps {
         uint64 oneYearExpiry;
+        uint64 reserveValidUntil;
         uint64 shortTtl;
         uint64 shortExpiry;
         uint64 w6Lockup;
@@ -68,6 +70,7 @@ contract SeedProtocol is ProtocolScriptBase {
         RegulatedToken eurt = RegulatedToken(d.eurt);
         RegulatedToken usdt = RegulatedToken(d.usdt);
         RegulatedToken gbpt = RegulatedToken(d.gbpt);
+        ReserveAttestation reserveAttestation = ReserveAttestation(d.reserveAttestation);
 
         require(
             !ComplianceEngine(d.complianceEngine).enforceConcentrationOnMint(),
@@ -86,6 +89,7 @@ contract SeedProtocol is ProtocolScriptBase {
         uint64 shortTtl = _resolveShortKycTtlSeconds();
         SeedTimestamps memory ts = SeedTimestamps({
             oneYearExpiry: baseTs + 365 days,
+            reserveValidUntil: baseTs + 30 days,
             shortTtl: shortTtl,
             shortExpiry: baseTs + shortTtl,
             w6Lockup: baseTs + 12 days + 4 hours,
@@ -112,6 +116,30 @@ contract SeedProtocol is ProtocolScriptBase {
         registry.setIdentity(w.w7, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w8, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w9, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
+
+        // ---------------------------------------------------------------------
+        // Etapa A.5 — Atestação Inicial de Lastro 1:1 (Fase 8 — ANTES da Etapa B)
+        //             Comprova que toda a emissão inicial de 10.000 EURt/USDt/GBPt
+        //             obedece estritamente à Regra 5 (cobertura exata de 100,00%).
+        // ---------------------------------------------------------------------
+        reserveAttestation.publishAttestation(
+            address(eurt),
+            TARGET_SUPPLY,
+            ts.reserveValidUntil,
+            keccak256("INITIAL_RESERVE_ATTESTATION_V1_EURT")
+        );
+        reserveAttestation.publishAttestation(
+            address(usdt),
+            TARGET_SUPPLY,
+            ts.reserveValidUntil,
+            keccak256("INITIAL_RESERVE_ATTESTATION_V1_USDT")
+        );
+        reserveAttestation.publishAttestation(
+            address(gbpt),
+            TARGET_SUPPLY,
+            ts.reserveValidUntil,
+            keccak256("INITIAL_RESERVE_ATTESTATION_V1_GBPT")
+        );
 
         // ---------------------------------------------------------------------
         // Etapa B — Emissão inicial (`mint`) com enforceConcentrationOnMint == false
@@ -169,6 +197,22 @@ contract SeedProtocol is ProtocolScriptBase {
         require(usdt.totalSupply() == TARGET_SUPPLY, "SeedProtocol: USDt totalSupply mismatch");
         require(gbpt.totalSupply() == TARGET_SUPPLY, "SeedProtocol: GBPt totalSupply mismatch");
         require(eurt.balanceOf(w.w8) == W8_EURT, "SeedProtocol: W8 EURt balance mismatch");
+        require(
+            reserveAttestation.isReserveValid(address(eurt), TARGET_SUPPLY),
+            "SeedProtocol: EURt 1:1 reserve invalid"
+        );
+        require(
+            !reserveAttestation.isReserveValid(address(eurt), TARGET_SUPPLY + 1),
+            "SeedProtocol: EURt reserve cap not tight at 100%"
+        );
+        require(
+            reserveAttestation.isReserveValid(address(usdt), TARGET_SUPPLY),
+            "SeedProtocol: USDt 1:1 reserve invalid"
+        );
+        require(
+            reserveAttestation.isReserveValid(address(gbpt), TARGET_SUPPLY),
+            "SeedProtocol: GBPt 1:1 reserve invalid"
+        );
 
         _writeWalletsJson(d, w, ts);
         _logSummary(d, w, ts.shortTtl, fundWei);
