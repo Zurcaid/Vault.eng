@@ -352,6 +352,10 @@ export function DirectTransferTab({
       Boolean(connectedAddress) &&
       walletChainId === chainId);
 
+  const isSandboxAdminSender =
+    executionMode === "sandbox" && sandboxPersona === "ADMIN";
+  const canWriteTransfer = canWrite && !isSandboxAdminSender;
+
   const applyQuickScenario = (scenario: QuickScenario) => {
     setSelectedToken(scenario.token);
     setAmountInput(scenario.amountInput);
@@ -718,37 +722,62 @@ export function DirectTransferTab({
                 )}
               </div>
             ) : (
-              <select
-                value={
-                  executionMode === "sandbox"
-                    ? sandboxPersona
-                    : readonlyFromPersona
-                }
-                onChange={(e) => {
-                  const next = e.target.value as SandboxPersonaId;
-                  if (executionMode === "sandbox") {
-                    onSelectSandboxPersona(next);
-                  } else {
-                    setReadonlyFromPersona(next);
+              <div className="space-y-2">
+                <select
+                  value={
+                    executionMode === "sandbox"
+                      ? isSandboxAdminSender
+                        ? ""
+                        : sandboxPersona
+                      : readonlyFromPersona
                   }
-                }}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
-              >
-                {DEMO_WALLET_IDS.map((id) => {
-                  const meta = DEMO_PERSONA_CATALOG.find((p) => p.id === id);
-                  const addr = demoWallets?.[id];
-                  return (
-                    <option key={id} value={id}>
-                      {meta?.shortName ?? id} — {addr ? shortenAddress(addr) : "—"}
+                  onChange={(e) => {
+                    const next = e.target.value as SandboxPersonaId;
+                    if (!next) return;
+                    if (executionMode === "sandbox") {
+                      onSelectSandboxPersona(next);
+                    } else {
+                      setReadonlyFromPersona(next);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                >
+                  {isSandboxAdminSender && (
+                    <option value="" disabled>
+                      Persona ADMIN (somente compliance/auditoria) — selecione W1..W9 para transferir
                     </option>
-                  );
-                })}
-                {deployment.deployer && (
-                  <option value="ADMIN">
-                    Admin / Tesouraria (Deployer) — {shortenAddress(deployment.deployer)}
-                  </option>
+                  )}
+                  {DEMO_WALLET_IDS.map((id) => {
+                    const meta = DEMO_PERSONA_CATALOG.find((p) => p.id === id);
+                    const addr = demoWallets?.[id];
+                    return (
+                      <option key={id} value={id}>
+                        {meta?.shortName ?? id} — {addr ? shortenAddress(addr) : "—"}
+                      </option>
+                    );
+                  })}
+                  {executionMode === "readonly" && deployment.deployer && (
+                    <option value="ADMIN">
+                      Admin / Tesouraria (Deployer) — {shortenAddress(deployment.deployer)}
+                    </option>
+                  )}
+                </select>
+
+                {isSandboxAdminSender && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      A persona <strong>ADMIN</strong> é reservada para o Simulador de Compliance (Aba 3) e registro de auditoria (<code className="font-mono">auditTransferAttempt</code>). Troque para <strong>W1..W9</strong> para enviar transferências no Modo Sandbox.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectSandboxPersona("W1")}
+                      className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 shrink-0 cursor-pointer"
+                    >
+                      Trocar para W1
+                    </button>
+                  </div>
                 )}
-              </select>
+              </div>
             )}
           </div>
 
@@ -898,8 +927,13 @@ export function DirectTransferTab({
                 <div className="pt-1 flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    disabled={!canWrite || busyAction !== null}
+                    disabled={!canWriteTransfer || busyAction !== null}
                     onClick={() => handleExecuteTransfer(false)}
+                    title={
+                      isSandboxAdminSender
+                        ? "Selecione uma persona W1..W9 para assinar transferências no Modo Sandbox."
+                        : undefined
+                    }
                     className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
                   >
                     {busyAction === "transfer"
@@ -910,6 +944,11 @@ export function DirectTransferTab({
                   {!canWrite && (
                     <span className="text-[11px] text-emerald-800">
                       Ative o Modo Sandbox ou conecte sua carteira para enviar.
+                    </span>
+                  )}
+                  {isSandboxAdminSender && (
+                    <span className="text-[11px] text-amber-800">
+                      Troque a persona de ADMIN para W1..W9 para assinar transferências.
                     </span>
                   )}
                 </div>
@@ -985,10 +1024,14 @@ export function DirectTransferTab({
                 <div className="pt-1 border-t border-rose-200 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={!canWrite || busyAction !== null}
+                    disabled={!canWriteTransfer || busyAction !== null}
                     onClick={() => handleExecuteTransfer(true)}
                     className="rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50 transition-colors cursor-pointer"
-                    title="Envia transfer() com gas explícito (150.000) contornando eth_estimateGas para provar revert on-chain (status = 0)."
+                    title={
+                      isSandboxAdminSender
+                        ? "Troque a persona de ADMIN para W1..W9 para enviar o Teste de Burla."
+                        : "Envia transfer() com gas explícito (150.000) contornando eth_estimateGas para provar revert on-chain (status = 0)."
+                    }
                   >
                     {busyAction === "bypass"
                       ? "Enviando tentativa direta…"

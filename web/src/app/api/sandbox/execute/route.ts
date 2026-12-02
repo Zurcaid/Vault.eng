@@ -51,6 +51,11 @@ const MAX_LOCKUP_SECONDS = 30n * 86_400n;
 const MIN_KYC_DAYS = 1n;
 const MAX_KYC_DAYS = 730n;
 const PROTECTED_BASE_JURISDICTIONS = new Set([76, 620, 276]);
+const ALLOWED_REVOKE_REASONS = new Set<string>([
+  "DEMO_REVOKED_WALLET",
+  "SANDBOX_DEMO_REVOCATION",
+  ...DEMO_WALLET_IDS.map((id) => `DEMO_REVOKE_${id}`),
+]);
 
 // Fallback do mnemônico público do Anvil permitido EXCLUSIVAMENTE em chainId === 31337.
 const ANVIL_DEFAULT_MNEMONIC =
@@ -63,31 +68,84 @@ const ALLOWED_CHAIN_MAP: Readonly<Record<number, Chain>> = {
 };
 
 // -----------------------------------------------------------------------------
-// Rate Limit em memória por IP (máx. 20 execuções / minuto)
+// Rate Limit em memória por IP (máx. 20 execuções/min; 3/min para forceDirect)
 // -----------------------------------------------------------------------------
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
+const FORCE_DIRECT_MAX_REQUESTS = 3;
+const MAX_TRACKED_IPS = 200;
 
 const ipBuckets = new Map<string, number[]>();
+const forceDirectIpBuckets = new Map<string, number[]>();
 
-function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+function pruneExpiredBuckets(
+  buckets: Map<string, number[]>,
+  windowStart: number,
+): void {
+  if (buckets.size <= MAX_TRACKED_IPS) return;
+  for (const [trackedIp, tsList] of buckets.entries()) {
+    const active = tsList.filter((ts) => ts > windowStart);
+    if (active.length === 0) {
+      buckets.delete(trackedIp);
+    } else if (active.length !== tsList.length) {
+      buckets.set(trackedIp, active);
+    }
+  }
+}
+
+function checkBucketRateLimit(
+  buckets: Map<string, number[]>,
+  ip: string,
+  maxRequests: number,
+): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const windowStart = now - RATE_LIMIT_WINDOW_MS;
-  const timestamps = (ipBuckets.get(ip) ?? []).filter((ts) => ts > windowStart);
+  pruneExpiredBuckets(buckets, windowStart);
 
-  if (timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
+  const timestamps = (buckets.get(ip) ?? []).filter((ts) => ts > windowStart);
+
+  if (timestamps.length >= maxRequests) {
     const oldest = timestamps[0] ?? now;
     const retryAfterSec = Math.max(
       1,
       Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000),
     );
-    ipBuckets.set(ip, timestamps);
+    buckets.set(ip, timestamps);
     return { allowed: false, retryAfterSec };
   }
 
   timestamps.push(now);
-  ipBuckets.set(ip, timestamps);
+  buckets.set(ip, timestamps);
   return { allowed: true, retryAfterSec: 0 };
+}
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  return checkBucketRateLimit(ipBuckets, ip, RATE_LIMIT_MAX_REQUESTS);
+}
+
+function checkForceDirectRateLimit(ip: string): {
+  allowed: boolean;
+  retryAfterSec: number;
+} {
+  return checkBucketRateLimit(
+    forceDirectIpBuckets,
+    ip,
+    FORCE_DIRECT_MAX_REQUESTS,
+  );
+}
+
+function resolveAllowedRevokeReason(rawReason: unknown): string | null {
+  if (rawReason === undefined || rawReason === null) {
+    return "SANDBOX_DEMO_REVOCATION";
+  }
+  if (typeof rawReason !== "string") {
+    return null;
+  }
+  const trimmed = rawReason.trim();
+  if (trimmed.length === 0) {
+    return "SANDBOX_DEMO_REVOCATION";
+  }
+  return ALLOWED_REVOKE_REASONS.has(trimmed) ? trimmed : null;
 }
 
 function getClientIp(req: NextRequest): string {
@@ -381,15 +439,7 @@ export async function POST(req: NextRequest) {
   }
   const chainId = rawChainId as SupportedChainId;
 
-  if (!isCoreProtocolDeployed(chainId)) {
-    return jsonError(
-      `Os contratos oficiais do protocolo ainda não estão registrados para a rede ${chain.name} (${chainId}).`,
-      400,
-    );
-  }
-
   const action = typeof body.action === "string" ? body.action.trim() : "";
-  const contracts = getContractsForChain(chainId);
 
   const ADMIN_ACTIONS = new Set([
     "revokeIdentity",
@@ -427,6 +477,74 @@ export async function POST(req: NextRequest) {
         : action === "auditTransferAttempt"
           ? "ADMIN"
           : "W1") as SandboxPersonaId);
+
+  // FIN-01: bloqueia persona ADMIN em ações de usuário (transfer e mercado secundário),
+  // permitindo ADMIN exclusivamente em ADMIN_ACTIONS e auditTransferAttempt.
+  const allowsAdminPersona =
+    ADMIN_ACTIONS.has(action) || action === "auditTransferAttempt";
+  if (!allowsAdminPersona) {
+    if (requestedPersona === "ADMIN") {
+      return jsonError(
+        "A persona 'ADMIN' é restrita a ações administrativas e auditoria. Para transferências e mercado secundário no Modo Sandbox, utilize W1..W9.",
+        403,
+      );
+    }
+    if (
+      !DEMO_WALLET_IDS.includes(
+        requestedPersona as (typeof DEMO_WALLET_IDS)[number],
+      )
+    ) {
+      return jsonError(
+        `Persona '${String(requestedPersona)}' inválida para '${action}'. Utilize W1..W9.`,
+        400,
+      );
+    }
+  }
+
+  // FIN-02: valida whitelist estrita de `reason` em `revokeIdentity` (Zero PII) antes de RPC/deploy
+  let validatedRevokeReason: string | null = null;
+  if (action === "revokeIdentity") {
+    validatedRevokeReason = resolveAllowedRevokeReason(body.reason);
+    if (!validatedRevokeReason) {
+      return jsonError(
+        "Motivo de revogação não permitido no Modo Sandbox (Zero PII). Utilize apenas códigos técnicos pré-aprovados (DEMO_REVOKED_WALLET, SANDBOX_DEMO_REVOCATION ou DEMO_REVOKE_W1..W9).",
+        400,
+      );
+    }
+  }
+
+  // FIN-02: rate limit dedicado para `forceDirect: true` (3 execuções/minuto por IP)
+  if (body.forceDirect === true && (action === "transfer" || action === "acceptBid")) {
+    const forceRate = checkForceDirectRateLimit(ip);
+    if (!forceRate.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          txHash: null,
+          receiptStatus: "error",
+          explorerUrl: null,
+          decodedError: null,
+          message: `Limite de taxa para Teste de Burla (forceDirect) atingido (3 execuções/minuto). Aguarde ${forceRate.retryAfterSec}s e tente novamente.`,
+        } satisfies SandboxExecuteResponse,
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(forceRate.retryAfterSec),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+  }
+
+  if (!isCoreProtocolDeployed(chainId)) {
+    return jsonError(
+      `Os contratos oficiais do protocolo ainda não estão registrados para a rede ${chain.name} (${chainId}).`,
+      400,
+    );
+  }
+
+  const contracts = getContractsForChain(chainId);
 
   let account: Account;
   try {
@@ -1003,10 +1121,7 @@ export async function POST(req: NextRequest) {
             "Carteira alvo inválida. No Modo Sandbox, ações administrativas são restritas às carteiras sintéticas W1..W9.",
           );
         }
-        const reason =
-          typeof body.reason === "string" && body.reason.trim().length > 0
-            ? body.reason.trim().slice(0, 64)
-            : "SANDBOX_DEMO_REVOCATION";
+        const reason = validatedRevokeReason ?? "SANDBOX_DEMO_REVOCATION";
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({

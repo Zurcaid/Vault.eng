@@ -310,7 +310,15 @@ export function SecondaryMarketTab({
           allowFailure: true,
         });
 
-        pairsToCheck.forEach(({ bid }, idx) => {
+        const resolveSymbol = (addr: Address): string => {
+          const lower = addr.toLowerCase();
+          if (contracts.eurt?.toLowerCase() === lower) return "EURt";
+          if (contracts.usdt?.toLowerCase() === lower) return "USDt";
+          if (contracts.gbpt?.toLowerCase() === lower) return "GBPt";
+          return "TOKEN";
+        };
+
+        pairsToCheck.forEach(({ offer, bid }, idx) => {
           const baseRes = simResults[idx * 2];
           const quoteRes = simResults[idx * 2 + 1];
           if (baseRes?.status === "success" && quoteRes?.status === "success") {
@@ -329,10 +337,10 @@ export function SecondaryMarketTab({
             });
 
             const baseLeg = translateDiagnosis(toDiag(baseRes.result), {
-              tokenSymbol: "EURt",
+              tokenSymbol: resolveSymbol(offer.baseToken),
             });
             const quoteLeg = translateDiagnosis(toDiag(quoteRes.result), {
-              tokenSymbol: "USDt",
+              tokenSymbol: resolveSymbol(offer.quoteToken),
             });
             preflightByBidId[bid.bidId.toString()] = {
               baseLeg,
@@ -422,12 +430,19 @@ export function SecondaryMarketTab({
     const gross = parseTokenAmount(bidGrossInput);
     const ref = parseTokenAmount(simRefPrice) ?? 1_100_000n;
     if (!gross || gross <= 0n) return null;
+    const resolveQuote = (addr: Address): string => {
+      const lower = addr.toLowerCase();
+      if (contracts.eurt?.toLowerCase() === lower) return "EURt";
+      if (contracts.usdt?.toLowerCase() === lower) return "USDt";
+      if (contracts.gbpt?.toLowerCase() === lower) return "GBPt";
+      return "TOKEN";
+    };
     return evaluateProposalEconomics({
       baseAmount: selectedBidOffer.baseAmount,
       referencePricePerUnit: ref,
       proposedGrossTotal: gross,
       remainingSecondsToMaturity: BigInt(remainingDays) * 86_400n,
-      quoteSymbol: "USDt",
+      quoteSymbol: resolveQuote(selectedBidOffer.quoteToken),
       sellerFeeBps: feeConfig.sellerFeeBps,
       buyerFeeBps: feeConfig.buyerFeeBps,
       primaryFeeBps: feeConfig.primaryFeeBps,
@@ -437,6 +452,9 @@ export function SecondaryMarketTab({
     bidGrossInput,
     simRefPrice,
     remainingDays,
+    contracts.eurt,
+    contracts.usdt,
+    contracts.gbpt,
     feeConfig.sellerFeeBps,
     feeConfig.buyerFeeBps,
     feeConfig.primaryFeeBps,
@@ -1230,7 +1248,7 @@ export function SecondaryMarketTab({
                 ) : (
                   openOffers.map((o) => (
                     <option key={o.offerId.toString()} value={o.offerId.toString()}>
-                      #{o.offerId.toString()} ({formatTokenAmount(o.baseAmount)} EURt)
+                      #{o.offerId.toString()} ({formatTokenAmount(o.baseAmount)} {tokenSymbolOf(o.baseToken)})
                     </option>
                   ))
                 )}
@@ -1267,14 +1285,16 @@ export function SecondaryMarketTab({
               <span>
                 Total em escrow:{" "}
                 <strong className="font-mono text-slate-900">
-                  {formatTokenAmount(formBidEconomics.buyerTotalOutlay)} USDt
+                  {formatTokenAmount(formBidEconomics.buyerTotalOutlay)}{" "}
+                  {selectedBidOffer ? tokenSymbolOf(selectedBidOffer.quoteToken) : "USDt"}
                 </strong>{" "}
                 (taxa {formatTokenAmount(formBidEconomics.buyerFee)})
               </span>
               <span>
                 Líquido p/ vendedor:{" "}
                 <strong className="font-mono text-slate-900">
-                  {formatTokenAmount(formBidEconomics.sellerNetProceeds)} USDt
+                  {formatTokenAmount(formBidEconomics.sellerNetProceeds)}{" "}
+                  {selectedBidOffer ? tokenSymbolOf(selectedBidOffer.quoteToken) : "USDt"}
                 </strong>
               </span>
             </div>
@@ -1291,7 +1311,8 @@ export function SecondaryMarketTab({
               <span>
                 <strong>Alerta de Proteção ao Vendedor:</strong> esta proposta está abaixo do piso{" "}
                 <span className="font-mono font-semibold">
-                  {formatTokenAmount(formBidEconomics.sellerFloorPrice)} USDt
+                  {formatTokenAmount(formBidEconomics.sellerFloorPrice)}{" "}
+                  {selectedBidOffer ? tokenSymbolOf(selectedBidOffer.quoteToken) : "USDt"}
                 </span>
                 . Confirmo que desejo enviá-la mesmo assim.
               </span>
@@ -1421,6 +1442,11 @@ export function SecondaryMarketTab({
                           busyKey !== null ||
                           (executionMode === "wallet" && !isSellerActor)
                         }
+                        title={
+                          executionMode === "wallet" && !isSellerActor
+                            ? "Somente a carteira vendedora titular da oferta pode cancelá-la."
+                            : undefined
+                        }
                         onClick={() =>
                           handleLifecycleAction(
                             "cancelOffer",
@@ -1467,6 +1493,11 @@ export function SecondaryMarketTab({
                           demoWallets,
                         );
                         const buyerPersona = personaForAddress(bid.buyer);
+                        const isBuyerActor =
+                          activeActorAddress?.toLowerCase() ===
+                          bid.buyer.toLowerCase();
+                        const baseSymbol = tokenSymbolOf(offer.baseToken);
+                        const quoteSymbol = tokenSymbolOf(offer.quoteToken);
                         const statusMeta =
                           BID_STATUS_LABELS[bid.status] ?? BID_STATUS_LABELS[0];
                         const preflight =
@@ -1601,7 +1632,7 @@ export function SecondaryMarketTab({
                                 <div className="flex flex-wrap items-center justify-between gap-1">
                                   <strong className="text-[11px]">
                                     {preflight.allAllowed
-                                      ? "Pré-voo Bilateral DvP: APROVADO (EURt V→C e USDt C→V elegíveis)"
+                                      ? `Pré-voo Bilateral DvP: APROVADO (${baseSymbol} V→C e ${quoteSymbol} C→V elegíveis)`
                                       : "Pré-voo Bilateral DvP: BLOQUEADO (Compliance violado entre oferta e aceite!)"}
                                   </strong>
                                 </div>
@@ -1610,7 +1641,7 @@ export function SecondaryMarketTab({
                                   <div className="space-y-1 text-[11px]">
                                     {!preflight.baseLeg.allowed && (
                                       <p>
-                                        <strong>Perna EURt (V → C):</strong>{" "}
+                                        <strong>Perna {baseSymbol} (V → C):</strong>{" "}
                                         {preflight.baseLeg.primary.messagePtBr}{" "}
                                         <span className="font-mono">
                                           ({preflight.baseLeg.primary.id})
@@ -1619,7 +1650,7 @@ export function SecondaryMarketTab({
                                     )}
                                     {!preflight.quoteLeg.allowed && (
                                       <p>
-                                        <strong>Perna USDt (C → V):</strong>{" "}
+                                        <strong>Perna {quoteSymbol} (C → V):</strong>{" "}
                                         {preflight.quoteLeg.primary.messagePtBr}{" "}
                                         <span className="font-mono">
                                           ({preflight.quoteLeg.primary.id})
@@ -1639,15 +1670,18 @@ export function SecondaryMarketTab({
                                   disabled={
                                     !canWrite ||
                                     busyKey !== null ||
+                                    (executionMode === "wallet" && !isSellerActor) ||
                                     (isBelowSellerFloor && !isBelowFloorConfirmed)
                                   }
                                   onClick={() =>
                                     handleAcceptBid(offer, bid, false)
                                   }
                                   title={
-                                    isBelowSellerFloor && !isBelowFloorConfirmed
-                                      ? "Marque a confirmação do Alerta de Proteção ao Vendedor acima para liberar o aceite."
-                                      : undefined
+                                    executionMode === "wallet" && !isSellerActor
+                                      ? "Somente a carteira vendedora titular da oferta pode aceitar esta proposta."
+                                      : isBelowSellerFloor && !isBelowFloorConfirmed
+                                        ? "Marque a confirmação do Alerta de Proteção ao Vendedor acima para liberar o aceite."
+                                        : undefined
                                   }
                                   className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                                 >
@@ -1660,12 +1694,20 @@ export function SecondaryMarketTab({
                               {isBidOpen && preflight && !preflight.allAllowed && (
                                 <button
                                   type="button"
-                                  disabled={!canWrite || busyKey !== null}
+                                  disabled={
+                                    !canWrite ||
+                                    busyKey !== null ||
+                                    (executionMode === "wallet" && !isSellerActor)
+                                  }
                                   onClick={() =>
                                     handleAcceptBid(offer, bid, true)
                                   }
                                   className="rounded-lg bg-rose-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
-                                  title="Envia acceptBid() com gas 350.000 para provar o revert atômico on-chain!"
+                                  title={
+                                    executionMode === "wallet" && !isSellerActor
+                                      ? "Somente a carteira vendedora titular da oferta pode executar acceptBid."
+                                      : "Envia acceptBid() com gas 350.000 para provar o revert atômico on-chain!"
+                                  }
                                 >
                                   {busyKey === `accept-${bid.bidId.toString()}-force`
                                     ? "Testando revert atômico…"
@@ -1677,7 +1719,16 @@ export function SecondaryMarketTab({
                                 <>
                                   <button
                                     type="button"
-                                    disabled={!canWrite || busyKey !== null}
+                                    disabled={
+                                      !canWrite ||
+                                      busyKey !== null ||
+                                      (executionMode === "wallet" && !isSellerActor)
+                                    }
+                                    title={
+                                      executionMode === "wallet" && !isSellerActor
+                                        ? "Somente a carteira vendedora titular da oferta pode rejeitar esta proposta."
+                                        : undefined
+                                    }
                                     onClick={() =>
                                       handleLifecycleAction(
                                         "rejectBid",
@@ -1691,7 +1742,16 @@ export function SecondaryMarketTab({
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={!canWrite || busyKey !== null}
+                                    disabled={
+                                      !canWrite ||
+                                      busyKey !== null ||
+                                      (executionMode === "wallet" && !isBuyerActor)
+                                    }
+                                    title={
+                                      executionMode === "wallet" && !isBuyerActor
+                                        ? "Somente a carteira compradora autora da proposta pode cancelá-la."
+                                        : undefined
+                                    }
                                     onClick={() =>
                                       handleLifecycleAction(
                                         "cancelBid",

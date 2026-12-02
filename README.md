@@ -44,9 +44,9 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 # 1. Copie as variáveis de ambiente (sem segredos versionados)
 cp .env.example .env
 
-# 2. Setup completo: dependências npm, compilação Foundry e geração de ABIs tipados
+# 2. Setup completo: submódulos Git, dependências npm, compilação Foundry e geração de ABIs tipados
 make setup
-# (ou: npm run setup)
+# (ou sem make: git submodule update --init --recursive && npm run setup)
 
 # 3. Execute os testes Foundry
 make test
@@ -116,9 +116,8 @@ Comandos úteis adicionais:
 - [X] Implementar testes de *stateless fuzzing* (`ComplianceFuzz.t.sol`, `EconomicsFuzz.t.sol`) e invariantes *stateful* com Handler (`ProtocolHandler.sol`, `ProtocolInvariants.t.sol`) documentados em [`docs/05-invariantes-e-testes.md`](./docs/05-invariantes-e-testes.md).
 
 ### Fase 6: Publicação em Testnet e Evidências
-- [X] Obter ETH de teste via *faucet* (Base Sepolia L2 principal / Ethereum Sepolia L1 reserva).
-- [X] Fazer deploy e verificação do código-fonte via `forge script --verify`.
-- [X] Executar transações reais (aprovadas e bloqueadas) e registrar os endereços em `web/src/config/contracts.ts` e links do Basescan/Etherscan na documentação.
+- [X] Implementar pipeline reproduzível de deploy/verificação (`DeployProtocol.s.sol` com Etherscan API v2), seed determinístico (`SeedProtocol.s.sol`), provas on-chain (`GenerateProofs.s.sol`, `broadcast-blocked-proof.sh`) e sincronização (`sync-deployments.mjs`), validado ponta a ponta no Anvil (`31337`).
+- [ ] Executar `make deploy-base-sepolia` na **Base Sepolia (`84532`)** (com ETH de faucet), verificar os contratos via `--verify` e registrar os endereços em `web/src/config/deployments.generated.ts` e links do Basescan em [`docs/06-deploy-e-provas-onchain.md`](./docs/06-deploy-e-provas-onchain.md).
 
 ### Fase 7: Interface Web (dApp)
 - [X] Conectar camada `@rwa/shared` aos contratos publicados para tradução de erros/códigos em português.

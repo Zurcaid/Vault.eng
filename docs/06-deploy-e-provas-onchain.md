@@ -18,9 +18,9 @@ Este documento registra o procedimento operacional reprodutível para publicar, 
    cp .env.example .env
    ```
    Preencha no `.env`:
-   - `DEPLOYER_PRIVATE_KEY`: chave privada de uma conta de **testnet** com saldo suficiente de ETH Sepolia / Base Sepolia (~`0.02 ETH` em Base Sepolia L2 é folgado para deploy + seed + provas + abastecimento de gás de `W1`, `W2` e `W6`).
+   - `DEPLOYER_PRIVATE_KEY`: chave privada de uma conta de **testnet** com saldo suficiente de ETH Sepolia / Base Sepolia (~`0.02 ETH` em Base Sepolia L2 é folgado para deploy + seed + provas + abastecimento de gás de `W1`, `W2`, `W5` e `W6`).
    - `DEMO_MNEMONIC`: frase mnemônica de 12 palavras **exclusiva de testnet** (sem fundos reais) usada para derivar `W1..W9` (índices HD `1..9`) e a conta dedicada `feeCollector` (índice HD `10`, caso `FEE_COLLECTOR_ADDRESS` fique vazio).
-   - `FUND_DEMO_WALLETS_ETH`: fração mínima em ETH enviada pelo `deployer` para `W1`, `W2` e `W6` na Etapa D do `SeedProtocol.s.sol` (necessária para assinarem as transações de prova on-chain). Valores recomendados:
+   - `FUND_DEMO_WALLETS_ETH`: fração mínima em ETH enviada pelo `deployer` para `W1`, `W2`, `W5` e `W6` na Etapa D do `SeedProtocol.s.sol` (necessária para assinarem as transações de prova on-chain e cenários de burla). Valores recomendados:
      - **Base Sepolia (L2):** `FUND_DEMO_WALLETS_ETH=0.001` (`0,001 ETH` cobre ~`1,15M` gas de `W1` com ampla margem).
      - **Ethereum Sepolia (L1):** `FUND_DEMO_WALLETS_ETH=0.02` (`0,02 ETH` cobre o gás mais elevado de L1; `GenerateProofs.s.sol` exige no mínimo `0.005 ETH` em `W1`/`W2` na L1).
    - `DEMO_KYC_SHORT_TTL_SECONDS` *(opcional)*: TTL curto (em segundos, `10..3600`) aplicado a `W5` e `W9` **somente ao final da Etapa C** do `SeedProtocol.s.sol` (após todos os `mint`s concluídos com validade de 365 dias). Padrão automático quando vazio: **`60`s** no Anvil (`31337`) e **`180`s** em testnets públicas (`84532`, `11155111`).
@@ -63,7 +63,7 @@ npm run sync:deployments -- --exclude-local
 
 ### 1.3 Pipeline Completo — Ethereum Sepolia (L1 Reserva)
 
-Defina `FUND_DEMO_WALLETS_ETH=0.02` no `.env` (para cobrir o gás de L1 em `W1`, `W2` e `W6`) e execute via `Makefile`:
+Defina `FUND_DEMO_WALLETS_ETH=0.02` no `.env` (para cobrir o gás de L1 em `W1`, `W2`, `W5` e `W6`) e execute via `Makefile`:
 ```bash
 make deploy-sepolia
 ```

@@ -94,7 +94,7 @@ A ordem abaixo é **estrita, determinística e imutável** dentro de uma mesma v
 | **2A** | Regra 2 (Jurisdição) | Jurisdição do Remetente Bloqueada | `from` | `fromRecord.status != NONE && !allowedJurisdictions[fromRecord.jurisdiction]` | `fromRecord.jurisdiction != 0 && allowedJurisdictions[fromRecord.jurisdiction] == true` | `9` (`SENDER_JURISDICTION_BLOCKED`) |
 | **2B** | Regra 2 (Jurisdição) | Jurisdição do Destinatário Bloqueada | `to` | `toRecord.status != NONE && !allowedJurisdictions[toRecord.jurisdiction]` | `toRecord.jurisdiction != 0 && allowedJurisdictions[toRecord.jurisdiction] == true` | `10` (`RECIPIENT_JURISDICTION_BLOCKED`) |
 | **3** | Regra 3 (Carência) | Período de Carência Ativo | `from` | `fromRecord.status != NONE && block.timestamp < fromRecord.lockupUntil` | `block.timestamp >= fromRecord.lockupUntil` | `11` (`SENDER_LOCKUP_ACTIVE`) |
-| **4** | Regra 4 (Concentração) | Limite de Concentração por Carteira | `to` | `balanceOf(to) + amount > maxBalance` | `balanceOf(to) + amount <= maxBalance` | `12` (`CONCENTRATION_LIMIT_EXCEEDED`) |
+| **4** | Regra 4 (Concentração) | Limite de Concentração por Carteira | `to` | `balanceOf(to) + escrowedBalanceOf(token, to) + amount > maxBalance` | `balanceOf(to) + escrowedBalanceOf(token, to) + amount <= maxBalance` | `12` (`CONCENTRATION_LIMIT_EXCEEDED`) |
 | **5** | Gancho Futuro (Mint) | Prova de Lastro (`IReserveAttestation`) | Token (`mint`) | `reserveAttestation != address(0) && !isReserveValid(token, newSupply)` | `reserveAttestation == address(0)` ou `isReserveValid == true` | `13` (`RESERVE_ATTESTATION_INVALID`) |
 
 ### Detalhamento Formal das Fronteiras
@@ -128,12 +128,13 @@ A ordem abaixo é **estrita, determinística e imutável** dentro de uma mesma v
 #### Regra 4 — Limite de Concentração por Carteira (`maxConcentrationBps`)
 - Aplicada exclusivamente ao **destinatário (`to`)**.
 - **Parâmetro padrão:** `maxConcentrationBps = 2000` (`20,00%` do `totalSupply`).
-- **Cálculo exato:**
+- **Cálculo exato (incluindo saldo em custódia no escrow — anti-*escrow parking*):**
+  $$\text{effectiveBalance}(to) = \text{balanceOf}(to) + \text{escrowedBalanceOf}(\text{token}, to)$$
   $$\text{maxBalance} = \left\lfloor \frac{\text{totalSupply} \times \text{maxConcentrationBps}}{10\,000} \right\rfloor$$
-  $$\text{maxAllowedAmount} = \begin{cases} \text{maxBalance} - \text{balanceOf}(to) & \text{se } \text{balanceOf}(to) < \text{maxBalance} \\ 0 & \text{se } \text{balanceOf}(to) \ge \text{maxBalance} \end{cases}$$
+  $$\text{maxAllowedAmount} = \begin{cases} \text{maxBalance} - \text{effectiveBalance}(to) & \text{se } \text{effectiveBalance}(to) < \text{maxBalance} \\ 0 & \text{se } \text{effectiveBalance}(to) \ge \text{maxBalance} \end{cases}$$
 - **Fronteiras exatas:**
-  - `balanceOf(to) + amount <= maxBalance` → **Liberado**.
-  - `balanceOf(to) + amount == maxBalance + 1` (`+0,000001` token na 6ª casa decimal) → **Bloqueado** (`CONCENTRATION_LIMIT_EXCEEDED`, código `12`).
+  - `effectiveBalance(to) + amount <= maxBalance` → **Liberado**.
+  - `effectiveBalance(to) + amount == maxBalance + 1` (`+0,000001` token na 6ª casa decimal) → **Bloqueado** (`CONCENTRATION_LIMIT_EXCEEDED`, código `12`).
 - **Exemplo de fronteira (6 casas decimais):**
   - `totalSupply = 10.000,000000 EURt` (`10_000_000_000`)
   - `maxConcentrationBps = 2000` (`20%`) → `maxBalance = 2.000,000000 EURt` (`2_000_000_000`)
@@ -210,13 +211,13 @@ Para garantir 100% de cobertura das regras, fronteiras e cenários de mercado se
 | **W5** | Cadastro Expirado | `APPROVED` (`1`) | `276` (DE) | `0` | `T0 - 3 dias` (vencido) | `100,000000 EURt` / `500,000000 USDt` | Expiração automática sem revogação manual (`SENDER_KYC_EXPIRED` 5 / `RECIPIENT_KYC_EXPIRED` 8) |
 | **W6** | Em Carência | `APPROVED` (`1`) | `76` (BR) | `T0 + 12 dias + 4h` | `T0 + 365 dias` | `200,000000 EURt` / `500,000000 USDt` | Bloqueio `SENDER_LOCKUP_ACTIVE` (11), teste de fronteira `lockupUntil - 1` vs `lockupUntil` |
 | **W7** | Jurisdição Restrita | `APPROVED` (`1`) | `999` (Restrita) | `0` | `T0 + 365 dias` | `100,000000 EURt` / `500,000000 USDt` | Bloqueio `SENDER_JURISDICTION_BLOCKED` (9) e `RECIPIENT_JURISDICTION_BLOCKED` (10) |
-| **W8** | Próxima ao Teto de Concentração | `APPROVED` (`1`) | `76` (BR) | `0` | `T0 + 365 dias` | `1.680,000000 EURt` (em supply de `10.000 EURt`) | Fronteira de concentração: `+320,000000 EURt` passa; `+320,000001 EURt` falha com código `12` |
+| **W8** | Próxima ao Teto de Concentração | `APPROVED` (`1`) | `76` (BR) | `0` | `T0 + 365 dias` | `1.680,000000 EURt` / `1.000,000000 USDt` (em supply de `10.000 EURt`) | Fronteira de concentração: `+320,000000 EURt` passa; `+320,000001 EURt` falha com código `12` |
 | **W9** | Multi-falha (Expirada + Carência + Jurisdição `999`) | `APPROVED` (`1`) | `999` (Restrita) | `T0 + 10 dias` | `T0 - 5 dias` | `50,000000 EURt` / `0` | Teste de `failureMask` com múltiplas violações simultâneas (`0x0510`) |
 
 ### Estratégia Operacional de Seed para Carteiras Expiradas (`W5` e `W9`)
 A validação `kycExpiresAt > block.timestamp` em `IIdentityRegistry.setIdentity()` permanece **intacta e sem *backdoors*** para impedir cadastros nativamente vencidos por erro operacional. Para provisionar `W5` e `W9` em estado expirado de forma íntegra:
 - **Ambiente Local (Foundry / Anvil):** os testes e scripts locais registram `W5` e `W9` com validade futura e utilizam `vm.warp()` para avançar o relógio do bloco, posicionando `W5` em `T0 - 3 dias` e `W9` em `T0 - 5 dias` com precisão exata.
-- **Testnet Pública ao Vivo (Base Sepolia / Ethereum Sepolia):** o script de *seed* registra `W5` e `W9` com `kycExpiresAt = uint64(block.timestamp + 60)` (expiração natural 60 segundos após o deploy). Assim, o contrato permanece 100% inviolado e ambas as carteiras expiram organicamente em um minuto, ficando prontas para demonstrações públicas e testes no explorador.
+- **Testnet Pública ao Vivo (Base Sepolia / Ethereum Sepolia):** o script de *seed* (`SeedProtocol.s.sol`) cadastra inicialmente `W5` e `W9` com validade de 365 dias na Etapa A (imunizando todos os `mint`s contra latência de RPC) e, ao final da Etapa C, aplica `kycExpiresAt = uint64(baseTs + DEMO_KYC_SHORT_TTL_SECONDS)` — padrão **`180` segundos** em testnets públicas (`60` segundos no Anvil, configurável entre `10..3600`s via `DEMO_KYC_SHORT_TTL_SECONDS`). Assim, o contrato permanece 100% inviolado e ambas as carteiras expiram organicamente em ~3 minutos, ficando prontas para demonstrações públicas e testes no explorador.
 
 ---
 

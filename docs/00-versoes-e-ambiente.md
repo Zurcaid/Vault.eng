@@ -89,7 +89,7 @@ make dev
 |---|---|---|
 | `make anvil` | `anvil --chain-id 31337 --host 127.0.0.1 --port 8545` | Sobe blockchain local determinística (contas `ADMIN` e `W1..W9` mapeadas em `contracts/script/TestWallets.sol`) |
 | `make sync-abi` | `npm run sync:abi` | Extrai ABIs de `contracts/out/` para `web/src/abi/*.ts` (`as const`) |
-| `make build` | `npm run contracts:build && npm run sync:abi && npm run build` | Valida compilação Solidity, sincronização de ABI e `next build` de produção |
+| `make build` | `npm run contracts:build && npm run sync:abi && npm run sync:deployments -- --exclude-local && npm run build` | Valida compilação Solidity, sincronização de ABI, limpeza de `deployments.generated.ts` (excluindo `31337`) e `next build` de produção |
 | `make typecheck` | `npm run typecheck` | Valida TypeScript estrito em `@rwa/shared` e `@rwa/web` |
 
 ---
@@ -105,7 +105,7 @@ As variáveis em [`.env.example`](../.env.example) são estritamente separadas p
 ### Política de Versionamento de Artefatos
 - **Ignorados no Git (`.gitignore`):** `.env`, `.env.*` (exceto `.env.example`), `node_modules/`, `contracts/out/`, `contracts/cache/`, `contracts/broadcast/`, `web/.next/`.
 - **Versionados propositalmente:** `web/src/abi/*.ts` é versionado após cada `npm run sync:abi` para que o build da Vercel execute `next build` sem depender do Foundry instalado no runner de CI/CD.
-- **Evidências de Deploy em Testnet (Fase 6):** `contracts/broadcast/` permanece ignorado por padrão para evitar vazamento de execuções locais do Anvil (`31337`). Na Fase 6, os endereços oficiais serão registrados em `web/src/config/contracts.ts` e as provas (hashes + links Basescan/Etherscan) serão documentadas em `docs/`.
+- **Evidências de Deploy em Testnet (Fase 6):** `contracts/broadcast/` permanece ignorado por padrão para evitar vazamento de execuções locais do Anvil (`31337`). Os endereços oficiais e metadados públicos são sincronizados automaticamente em `web/src/config/deployments.generated.ts` (importado por `web/src/config/contracts.ts`) via `npm run sync:deployments -- --exclude-local`, e os links de provas no Basescan/Etherscan são registrados em `docs/06-deploy-e-provas-onchain.md`.
 
 ---
 
