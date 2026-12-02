@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { usePublicClient, useWriteContract } from "wagmi";
@@ -56,6 +56,11 @@ export function ComplianceSimulatorTab({
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionFeedbackState | null>(null);
+
+  // Limpa feedback obsoleto ao trocar de rede ou modo de execução (AUD7-04)
+  useEffect(() => {
+    setFeedback(null);
+  }, [chainId, executionMode]);
 
   const simQuery = useQuery({
     queryKey: [
@@ -301,7 +306,9 @@ export function ComplianceSimulatorTab({
     );
   }
 
-  const nowTs =
+  // Evita Date.now() durante o render inicial (AUD7-08)
+  const nowTs = simQuery.data?.blockTimestamp ?? 0n;
+  const getSafeActionNowTs = () =>
     simQuery.data?.blockTimestamp ?? BigInt(Math.floor(Date.now() / 1000));
   const eurtPaused = simQuery.data?.eurtPaused ?? false;
   const jur999Allowed = simQuery.data?.jur999Allowed ?? false;
@@ -465,7 +472,9 @@ export function ComplianceSimulatorTab({
                 const statusMeta =
                   IDENTITY_STATUS_META[row.status] ?? IDENTITY_STATUS_META[0];
                 const lockupRemaining =
-                  row.lockupUntil > nowTs ? row.lockupUntil - nowTs : 0n;
+                  nowTs > 0n && row.lockupUntil > nowTs
+                    ? row.lockupUntil - nowTs
+                    : 0n;
                 const defaultJur =
                   row.jurisdiction > 0
                     ? row.jurisdiction
@@ -609,7 +618,7 @@ export function ComplianceSimulatorTab({
                                 kycDays: 365,
                               },
                               () => {
-                                const expiry = nowTs + 365n * 86_400n;
+                                const expiry = getSafeActionNowTs() + 365n * 86_400n;
                                 return writeContractAsync({
                                   chainId,
                                   address: contracts.identityRegistry!,
@@ -652,7 +661,7 @@ export function ComplianceSimulatorTab({
                                       functionName: "renewKyc",
                                       args: [
                                         row.address as Address,
-                                        nowTs + 365n * 86_400n,
+                                        getSafeActionNowTs() + 365n * 86_400n,
                                       ],
                                     }),
                                   `KYC de ${row.id} renovado (+365d)!`,
@@ -684,7 +693,7 @@ export function ComplianceSimulatorTab({
                                       functionName: "setLockup",
                                       args: [
                                         row.address as Address,
-                                        apply ? nowTs + BigInt(seconds) : 0n,
+                                        apply ? getSafeActionNowTs() + BigInt(seconds) : 0n,
                                       ],
                                     }),
                                   apply

@@ -127,6 +127,7 @@ export function shortenHash(hash: string | null | undefined): string {
  */
 export function formatTimestampPtBr(
   unixSeconds: bigint | number | null | undefined,
+  timeZone: string = "America/Sao_Paulo",
 ): string {
   if (unixSeconds === null || unixSeconds === undefined) return "—";
   const secs = typeof unixSeconds === "bigint" ? Number(unixSeconds) : unixSeconds;
@@ -135,6 +136,7 @@ export function formatTimestampPtBr(
     return new Intl.DateTimeFormat("pt-BR", {
       dateStyle: "short",
       timeStyle: "short",
+      timeZone,
     }).format(new Date(secs * 1000));
   } catch {
     return new Date(secs * 1000).toISOString();

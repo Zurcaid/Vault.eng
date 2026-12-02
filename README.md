@@ -121,10 +121,10 @@ Comandos úteis adicionais:
 - [X] Executar transações reais (aprovadas e bloqueadas) e registrar os endereços em `web/src/config/contracts.ts` e links do Basescan/Etherscan na documentação.
 
 ### Fase 7: Interface Web (dApp)
-- [ ] Conectar camada `@rwa/shared` aos contratos publicados para tradução de erros/códigos em português.
-- [ ] Construir aba de **Transferência Direta** com pré-validação em tempo real (`simulateTransfer`) e Botão de Tentativa Direta.
-- [ ] Construir aba de **Mercado Secundário** com listagem de ofertas, criação de propostas, memória de cálculo visível e histórico via eventos.
-- [ ] Construir **Simulador de Compliance** e **Painel de Auditoria** (com suporte opcional ao modo Sandbox ao vivo).
+- [X] Conectar camada `@rwa/shared` aos contratos publicados para tradução de erros/códigos em português.
+- [X] Construir aba de **Transferência Direta** com pré-validação em tempo real (`simulateTransfer`) e Botão de Tentativa Direta.
+- [X] Construir aba de **Mercado Secundário** com listagem de ofertas, criação de propostas, memória de cálculo visível e histórico via eventos.
+- [X] Construir **Simulador de Compliance** e **Painel de Auditoria** (com suporte opcional ao modo Sandbox ao vivo).
 
 ### Fase 8: Nível Difícil *(Opcional — Adicionável Posteriormente)*
 - [ ] Implementar o contrato `ReserveAttestation` (emissor, data, validade e saldo em custódia).

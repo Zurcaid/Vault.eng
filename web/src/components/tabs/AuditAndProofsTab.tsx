@@ -211,13 +211,8 @@ export function AuditAndProofsTab({
       }
 
       const toBlock = await publicClient.getBlockNumber();
-      const [
-        blockedRes,
-        settledRes,
-        revokedRes,
-        updatedRes,
-        upgradedRes,
-      ] = await Promise.all([
+      // Executa em 2 lotes sequenciais com maxChunks=6 para suavizar rajadas de eth_getLogs em RPC público (AUD7-05)
+      const [blockedRes, settledRes, upgradedRes] = await Promise.all([
         fetchLogsPaginated({
           client: publicClient,
           address: contracts.complianceEngine,
@@ -225,7 +220,7 @@ export function AuditAndProofsTab({
           fromBlock: deployedBlock,
           toBlock,
           chunkSize: 5_000n,
-          maxChunks: 12,
+          maxChunks: 6,
         }),
         fetchLogsPaginated({
           client: publicClient,
@@ -234,25 +229,7 @@ export function AuditAndProofsTab({
           fromBlock: deployedBlock,
           toBlock,
           chunkSize: 5_000n,
-          maxChunks: 12,
-        }),
-        fetchLogsPaginated({
-          client: publicClient,
-          address: contracts.identityRegistry,
-          event: EV_IDENTITY_REVOKED,
-          fromBlock: deployedBlock,
-          toBlock,
-          chunkSize: 5_000n,
-          maxChunks: 12,
-        }),
-        fetchLogsPaginated({
-          client: publicClient,
-          address: contracts.identityRegistry,
-          event: EV_IDENTITY_UPDATED,
-          fromBlock: deployedBlock,
-          toBlock,
-          chunkSize: 5_000n,
-          maxChunks: 12,
+          maxChunks: 6,
         }),
         fetchLogsPaginated({
           client: publicClient,
@@ -261,7 +238,28 @@ export function AuditAndProofsTab({
           fromBlock: deployedBlock,
           toBlock,
           chunkSize: 5_000n,
-          maxChunks: 12,
+          maxChunks: 6,
+        }),
+      ]);
+
+      const [revokedRes, updatedRes] = await Promise.all([
+        fetchLogsPaginated({
+          client: publicClient,
+          address: contracts.identityRegistry,
+          event: EV_IDENTITY_REVOKED,
+          fromBlock: deployedBlock,
+          toBlock,
+          chunkSize: 5_000n,
+          maxChunks: 6,
+        }),
+        fetchLogsPaginated({
+          client: publicClient,
+          address: contracts.identityRegistry,
+          event: EV_IDENTITY_UPDATED,
+          fromBlock: deployedBlock,
+          toBlock,
+          chunkSize: 5_000n,
+          maxChunks: 6,
         }),
       ]);
 
@@ -371,10 +369,21 @@ export function AuditAndProofsTab({
         upgradedRes.warning,
       ].filter((w): w is string => Boolean(w));
 
+      const effectiveFromBlocks = [
+        blockedRes.scannedFromBlock,
+        settledRes.scannedFromBlock,
+        revokedRes.scannedFromBlock,
+        updatedRes.scannedFromBlock,
+        upgradedRes.scannedFromBlock,
+      ];
+      const scannedFromBlock = effectiveFromBlocks.reduce((min, cur) =>
+        cur < min ? cur : min,
+      );
+
       return {
         items: items.slice(0, 40),
-        scannedFromBlock: blockedRes.scannedFromBlock,
-        scannedToBlock: blockedRes.scannedToBlock,
+        scannedFromBlock,
+        scannedToBlock: toBlock,
         warning: warnings[0] ?? null,
       };
     },

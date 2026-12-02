@@ -4,6 +4,7 @@ import {
   ANVIL_CHAIN_ID,
   BASE_SEPOLIA_CHAIN_ID,
   ETH_SEPOLIA_CHAIN_ID,
+  isAnvilEnabled,
   type SupportedChainId,
 } from "@/config/chains";
 import {
@@ -21,15 +22,15 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED_SANDBOX_CHAIN_IDS: readonly SupportedChainId[] = [
-  ANVIL_CHAIN_ID,
-  BASE_SEPOLIA_CHAIN_ID,
-  ETH_SEPOLIA_CHAIN_ID,
-];
+function getAllowedSandboxChainIds(): readonly SupportedChainId[] {
+  return isAnvilEnabled()
+    ? [ANVIL_CHAIN_ID, BASE_SEPOLIA_CHAIN_ID, ETH_SEPOLIA_CHAIN_ID]
+    : [BASE_SEPOLIA_CHAIN_ID, ETH_SEPOLIA_CHAIN_ID];
+}
 
 function hasServerSignerConfigForChain(chainId: SupportedChainId): boolean {
   if (chainId === ANVIL_CHAIN_ID) {
-    return true;
+    return isAnvilEnabled();
   }
   return Boolean(
     process.env.DEPLOYER_PRIVATE_KEY?.trim() &&
@@ -43,7 +44,7 @@ export async function GET() {
   const allowedChains: number[] = [];
   const personasByChain: Record<number, SandboxPersonaInfo[]> = {};
 
-  for (const chainId of ALLOWED_SANDBOX_CHAIN_IDS) {
+  for (const chainId of getAllowedSandboxChainIds()) {
     const deployment = getDeploymentForChain(chainId);
     const demoWallets = getDemoWalletsForChain(chainId);
     const deployed = isCoreProtocolDeployed(chainId);

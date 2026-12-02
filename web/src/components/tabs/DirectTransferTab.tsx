@@ -21,6 +21,7 @@ import {
 import {
   getContractsForChain,
   getDemoWalletsForChain,
+  getDeploymentForChain,
   getExplorerTxUrl,
   isCoreProtocolDeployed,
 } from "@/config/contracts";
@@ -129,6 +130,7 @@ export function DirectTransferTab({
 }: TabCommonProps) {
   const isDeployed = isCoreProtocolDeployed(chainId);
   const contracts = getContractsForChain(chainId);
+  const deployment = getDeploymentForChain(chainId);
   const demoWallets = getDemoWalletsForChain(chainId);
   const publicClient = usePublicClient({ chainId });
   const { writeContractAsync } = useWriteContract();
@@ -146,21 +148,23 @@ export function DirectTransferTab({
   >(null);
   const [feedback, setFeedback] = useState<ActionFeedbackState | null>(null);
 
-  // Atualiza destinatário padrão ao trocar de rede se o campo estiver vazio ou pertencente a outra rede
+  // Sincroniza destinatário padrão e limpa feedback ao trocar de rede (AUD7-04)
   useEffect(() => {
-    if (demoWallets?.W2) {
-      setRecipientInput((prev) => (prev && isAddress(prev) ? prev : demoWallets.W2));
-    } else {
-      setRecipientInput("");
-    }
+    setRecipientInput(demoWallets?.W2 ?? "");
+    setFeedback(null);
   }, [chainId, demoWallets]);
+
+  // Limpa feedback ao trocar o modo de execução (AUD7-04)
+  useEffect(() => {
+    setFeedback(null);
+  }, [executionMode]);
 
   const tokenMeta =
     REGULATED_TOKENS.find((t) => t.symbol === selectedToken) ??
     REGULATED_TOKENS[0];
   const tokenAddress = contracts[tokenMeta.contractKey];
 
-  // Determina o endereço remetente conforme o modo de execução
+  // Determina o endereço remetente conforme o modo de execução (suportando ADMIN -> deployer)
   const activeSenderAddress: Address | undefined = useMemo(() => {
     if (executionMode === "wallet" && connectedAddress) {
       return connectedAddress;
@@ -168,7 +172,7 @@ export function DirectTransferTab({
     const personaToUse =
       executionMode === "sandbox" ? sandboxPersona : readonlyFromPersona;
     if (personaToUse === "ADMIN") {
-      return undefined;
+      return deployment.deployer ?? undefined;
     }
     return demoWallets?.[personaToUse];
   }, [
@@ -176,6 +180,7 @@ export function DirectTransferTab({
     connectedAddress,
     sandboxPersona,
     readonlyFromPersona,
+    deployment.deployer,
     demoWallets,
   ]);
 
@@ -447,7 +452,13 @@ export function DirectTransferTab({
         if (receipt?.status === "reverted") {
           const decoded = decodeProtocolError(
             preSimErr ?? new Error("Reverted on-chain"),
-            { tokenSymbol: selectedToken },
+            {
+              tokenSymbol: selectedToken,
+              maxConcentrationBps:
+                maxConcentrationBps !== undefined
+                  ? Number(maxConcentrationBps)
+                  : 2000,
+            },
           );
           setFeedback({
             kind: "reverted",
@@ -471,7 +482,13 @@ export function DirectTransferTab({
         onRefreshGlobal();
       }
     } catch (err) {
-      const decoded = decodeProtocolError(err, { tokenSymbol: selectedToken });
+      const decoded = decodeProtocolError(err, {
+        tokenSymbol: selectedToken,
+        maxConcentrationBps:
+          maxConcentrationBps !== undefined
+            ? Number(maxConcentrationBps)
+            : 2000,
+      });
       setFeedback({
         kind: "error",
         title: decoded.translated.titlePtBr,
@@ -551,7 +568,13 @@ export function DirectTransferTab({
         onRefreshGlobal();
       }
     } catch (err) {
-      const decoded = decodeProtocolError(err, { tokenSymbol: selectedToken });
+      const decoded = decodeProtocolError(err, {
+        tokenSymbol: selectedToken,
+        maxConcentrationBps:
+          maxConcentrationBps !== undefined
+            ? Number(maxConcentrationBps)
+            : 2000,
+      });
       setFeedback({
         kind: "error",
         title: decoded.translated.titlePtBr,
@@ -720,6 +743,11 @@ export function DirectTransferTab({
                     </option>
                   );
                 })}
+                {deployment.deployer && (
+                  <option value="ADMIN">
+                    Admin / Tesouraria (Deployer) — {shortenAddress(deployment.deployer)}
+                  </option>
+                )}
               </select>
             )}
           </div>
@@ -786,7 +814,7 @@ export function DirectTransferTab({
                 4. Quantidade ({selectedToken})
               </label>
               <span className="text-[11px] text-slate-500">
-                Precisão exata até 0,000001 {selectedToken}
+                Use vírgula para decimais (até 0,000001 {selectedToken}, sem separador de milhar)
               </span>
             </div>
             <div className="relative">

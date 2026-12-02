@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   createPublicClient,
   createWalletClient,
+  encodeFunctionData,
   http,
   isAddress,
+  maxUint256,
   type Account,
   type Address,
   type Chain,
@@ -22,6 +24,7 @@ import {
   BASE_SEPOLIA_CHAIN_ID,
   DEFAULT_RPC_URLS,
   ETH_SEPOLIA_CHAIN_ID,
+  isAnvilEnabled,
   type SupportedChainId,
 } from "@/config/chains";
 import {
@@ -40,6 +43,14 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
+const MIN_DURATION_SECONDS = 60n;
+const MAX_DURATION_SECONDS = 30n * 86_400n;
+const MAX_LOCKUP_SECONDS = 30n * 86_400n;
+const MIN_KYC_DAYS = 1n;
+const MAX_KYC_DAYS = 730n;
+const PROTECTED_BASE_JURISDICTIONS = new Set([76, 620, 276]);
 
 // Fallback do mnemônico público do Anvil permitido EXCLUSIVAMENTE em chainId === 31337.
 const ANVIL_DEFAULT_MNEMONIC =
@@ -80,13 +91,18 @@ function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number }
 }
 
 function getClientIp(req: NextRequest): string {
+  const vercelForwarded = req.headers.get("x-vercel-forwarded-for");
+  if (vercelForwarded) {
+    const first = vercelForwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
   const forwarded = req.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
     if (first) return first;
   }
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
   return "127.0.0.1";
 }
 
@@ -228,15 +244,52 @@ function resolveWalletOrPersonaAddress(
   return null;
 }
 
-function parseAtomicBigInt(value: unknown): bigint | null {
-  if (typeof value === "bigint") return value >= 0n ? value : null;
-  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
-    return BigInt(value);
+function resolveDemoWalletOnly(
+  chainId: SupportedChainId,
+  value: unknown,
+): Address | null {
+  if (typeof value !== "string") return null;
+  const demoWallets = getDemoWalletsForChain(chainId);
+  if (!demoWallets) return null;
+
+  const trimmed = value.trim();
+  const upper = trimmed.toUpperCase();
+  if (upper in demoWallets) {
+    return demoWallets[upper as keyof typeof demoWallets];
   }
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
-    return BigInt(value.trim());
+
+  if (isAddress(trimmed)) {
+    const lower = trimmed.toLowerCase();
+    for (const id of DEMO_WALLET_IDS) {
+      if (demoWallets[id]?.toLowerCase() === lower) {
+        return demoWallets[id];
+      }
+    }
   }
   return null;
+}
+
+function parseAtomicBigInt(value: unknown): bigint | null {
+  let parsed: bigint | null = null;
+  if (typeof value === "bigint") {
+    parsed = value;
+  } else if (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  ) {
+    parsed = BigInt(value);
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^\d{1,78}$/.test(trimmed)) {
+      parsed = BigInt(trimmed);
+    }
+  }
+  if (parsed === null || parsed < 0n || parsed > maxUint256) {
+    return null;
+  }
+  return parsed;
 }
 
 function parsePositiveId(value: unknown): bigint | null {
@@ -302,17 +355,27 @@ export async function POST(req: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    body = (await req.json()) as Record<string, unknown>;
+    const parsed: unknown = await req.json();
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return jsonError("Corpo JSON deve ser um objeto válido.", 400);
+    }
+    body = parsed as Record<string, unknown>;
   } catch {
     return jsonError("Corpo JSON inválido.", 400);
   }
 
-  // 3. Validação estrita de chainId (NUNCA mainnet)
+  // 3. Validação estrita de chainId (NUNCA mainnet; Anvil 31337 exige NEXT_PUBLIC_ENABLE_ANVIL=true)
   const rawChainId = Number(body.chainId);
+  if (rawChainId === ANVIL_CHAIN_ID && !isAnvilEnabled()) {
+    return jsonError(
+      "A rede local Anvil (31337) está desabilitada neste ambiente.",
+      403,
+    );
+  }
   const chain = ALLOWED_CHAIN_MAP[rawChainId];
   if (!chain) {
     return jsonError(
-      `Chain ID ${String(body.chainId)} não permitido no Sandbox. Redes autorizadas: 31337, 84532, 11155111.`,
+      `Chain ID ${String(body.chainId)} não permitido no Sandbox. Redes autorizadas: ${isAnvilEnabled() ? "31337, " : ""}84532, 11155111.`,
       400,
     );
   }
@@ -461,8 +524,25 @@ export async function POST(req: NextRequest) {
         const explorerUrl = getExplorerTxUrl(chainId, txHash);
 
         if (receipt.status === "reverted") {
+          let revertSource: unknown = preSimError;
+          if (!revertSource) {
+            try {
+              await publicClient.call({
+                account: account.address,
+                to: tokenMeta.address,
+                data: encodeFunctionData({
+                  abi: RegulatedTokenAbi,
+                  functionName: "transfer",
+                  args: [to, amount],
+                }),
+                blockNumber: receipt.blockNumber,
+              });
+            } catch (replayErr) {
+              revertSource = replayErr;
+            }
+          }
           const decoded = decodeProtocolError(
-            preSimError ?? new Error("Transaction reverted on-chain"),
+            revertSource ?? new Error("Transaction reverted on-chain"),
             { tokenSymbol: tokenMeta.symbol },
           );
           return NextResponse.json(
@@ -559,8 +639,14 @@ export async function POST(req: NextRequest) {
         if (minPrice === null || minPrice === 0n) {
           return jsonError("Preço mínimo (minPrice) deve ser maior que zero.");
         }
-        if (durationSeconds === null || durationSeconds < 60n) {
-          return jsonError("Prazo da oferta deve ser de pelo menos 60 segundos.");
+        if (
+          durationSeconds === null ||
+          durationSeconds < MIN_DURATION_SECONDS ||
+          durationSeconds > MAX_DURATION_SECONDS
+        ) {
+          return jsonError(
+            "Prazo da oferta deve estar entre 60 segundos (1 min) e 30 dias.",
+          );
         }
 
         const marketAddr = contracts.secondaryMarket!;
@@ -649,8 +735,14 @@ export async function POST(req: NextRequest) {
         if (grossPrice === null || grossPrice === 0n) {
           return jsonError("Preço bruto (grossPrice) deve ser maior que zero.");
         }
-        if (durationSeconds === null || durationSeconds < 60n) {
-          return jsonError("Prazo da proposta deve ser de pelo menos 60 segundos.");
+        if (
+          durationSeconds === null ||
+          durationSeconds < MIN_DURATION_SECONDS ||
+          durationSeconds > MAX_DURATION_SECONDS
+        ) {
+          return jsonError(
+            "Prazo da proposta deve estar entre 60 segundos (1 min) e 30 dias.",
+          );
         }
 
         const marketAddr = contracts.secondaryMarket!;
@@ -792,8 +884,25 @@ export async function POST(req: NextRequest) {
         const explorerUrl = getExplorerTxUrl(chainId, txHash);
 
         if (receipt.status === "reverted") {
+          let revertSource: unknown = preSimError;
+          if (!revertSource) {
+            try {
+              await publicClient.call({
+                account: account.address,
+                to: marketAddr,
+                data: encodeFunctionData({
+                  abi: SecondaryMarketAbi,
+                  functionName: "acceptBid",
+                  args: [offerId, bidId],
+                }),
+                blockNumber: receipt.blockNumber,
+              });
+            } catch (replayErr) {
+              revertSource = replayErr;
+            }
+          }
           const decoded = decodeProtocolError(
-            preSimError ?? new Error("acceptBid reverted atomically on-chain"),
+            revertSource ?? new Error("acceptBid reverted atomically on-chain"),
             { tokenSymbol: "EURt" },
           );
           return NextResponse.json(
@@ -888,8 +997,12 @@ export async function POST(req: NextRequest) {
       // 7. AÇÕES ADMINISTRATIVAS DE DEMO (COMPLIANCE_ROLE / GOVERNANCE_ROLE)
       // =======================================================================
       if (action === "revokeIdentity") {
-        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
-        if (!wallet) return jsonError("Carteira alvo inválida.");
+        const wallet = resolveDemoWalletOnly(chainId, body.wallet);
+        if (!wallet) {
+          return jsonError(
+            "Carteira alvo inválida. No Modo Sandbox, ações administrativas são restritas às carteiras sintéticas W1..W9.",
+          );
+        }
         const reason =
           typeof body.reason === "string" && body.reason.trim().length > 0
             ? body.reason.trim().slice(0, 64)
@@ -921,19 +1034,39 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === "approveIdentity") {
-        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
-        if (!wallet) return jsonError("Carteira alvo inválida.");
+        const wallet = resolveDemoWalletOnly(chainId, body.wallet);
+        if (!wallet) {
+          return jsonError(
+            "Carteira alvo inválida. No Modo Sandbox, ações administrativas são restritas às carteiras sintéticas W1..W9.",
+          );
+        }
 
         const jurisdiction = Number(body.jurisdiction ?? 76);
         if (!Number.isInteger(jurisdiction) || jurisdiction <= 0 || jurisdiction > 65535) {
           return jsonError("Código de jurisdição ISO inválido (1..65535).");
         }
 
+        const lockupSeconds = parseAtomicBigInt(body.lockupSeconds ?? 0);
+        if (lockupSeconds === null || lockupSeconds > MAX_LOCKUP_SECONDS) {
+          return jsonError(
+            "Duração de carência inválida (permitido entre 0 e 30 dias).",
+          );
+        }
+
+        const kycDays = parseAtomicBigInt(body.kycDays ?? 365);
+        if (
+          kycDays === null ||
+          kycDays < MIN_KYC_DAYS ||
+          kycDays > MAX_KYC_DAYS
+        ) {
+          return jsonError(
+            "Validade de KYC inválida (permitido entre 1 e 730 dias).",
+          );
+        }
+
         const nowTs = await getChainTimestamp();
-        const lockupSeconds = parseAtomicBigInt(body.lockupSeconds ?? 0) ?? 0n;
-        const kycDays = parseAtomicBigInt(body.kycDays ?? 365) ?? 365n;
         const lockupUntil = lockupSeconds > 0n ? nowTs + lockupSeconds : 0n;
-        const kycExpiresAt = nowTs + (kycDays > 0n ? kycDays : 365n) * 86_400n;
+        const kycExpiresAt = nowTs + kycDays * 86_400n;
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({
@@ -961,12 +1094,26 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === "renewKyc") {
-        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
-        if (!wallet) return jsonError("Carteira alvo inválida.");
+        const wallet = resolveDemoWalletOnly(chainId, body.wallet);
+        if (!wallet) {
+          return jsonError(
+            "Carteira alvo inválida. No Modo Sandbox, ações administrativas são restritas às carteiras sintéticas W1..W9.",
+          );
+        }
+
+        const kycDays = parseAtomicBigInt(body.kycDays ?? 365);
+        if (
+          kycDays === null ||
+          kycDays < MIN_KYC_DAYS ||
+          kycDays > MAX_KYC_DAYS
+        ) {
+          return jsonError(
+            "Validade de KYC inválida (permitido entre 1 e 730 dias).",
+          );
+        }
 
         const nowTs = await getChainTimestamp();
-        const kycDays = parseAtomicBigInt(body.kycDays ?? 365) ?? 365n;
-        const newKycExpiresAt = nowTs + (kycDays > 0n ? kycDays : 365n) * 86_400n;
+        const newKycExpiresAt = nowTs + kycDays * 86_400n;
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({
@@ -994,11 +1141,19 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === "setLockup") {
-        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
-        if (!wallet) return jsonError("Carteira alvo inválida.");
+        const wallet = resolveDemoWalletOnly(chainId, body.wallet);
+        if (!wallet) {
+          return jsonError(
+            "Carteira alvo inválida. No Modo Sandbox, ações administrativas são restritas às carteiras sintéticas W1..W9.",
+          );
+        }
 
         const lockupSeconds = parseAtomicBigInt(body.lockupSeconds ?? 0);
-        if (lockupSeconds === null) return jsonError("Duração de carência inválida.");
+        if (lockupSeconds === null || lockupSeconds > MAX_LOCKUP_SECONDS) {
+          return jsonError(
+            "Duração de carência inválida (permitido entre 0 e 30 dias).",
+          );
+        }
 
         const nowTs = await getChainTimestamp();
         const newLockupUntil = lockupSeconds > 0n ? nowTs + lockupSeconds : 0n;
@@ -1036,6 +1191,11 @@ export async function POST(req: NextRequest) {
         const allowed = Boolean(body.allowed);
         if (!Number.isInteger(jurisdiction) || jurisdiction <= 0 || jurisdiction > 65535) {
           return jsonError("Código de jurisdição ISO inválido (1..65535).");
+        }
+        if (PROTECTED_BASE_JURISDICTIONS.has(jurisdiction) && !allowed) {
+          return jsonError(
+            "Não é permitido bloquear jurisdições-base de demonstração (ISO 76, 620 ou 276) no Modo Sandbox.",
+          );
         }
 
         const nonce = await getFreshNonce();

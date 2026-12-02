@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { usePublicClient, useWriteContract } from "wagmi";
@@ -125,9 +125,22 @@ export function SecondaryMarketTab({
   const [bidGrossInput, setBidGrossInput] = useState("32,34");
   const [bidDurationHours, setBidDurationHours] = useState("12");
   const [confirmBelowFloorBid, setConfirmBelowFloorBid] = useState(false);
+  const [confirmedBelowFloorBids, setConfirmedBelowFloorBids] = useState<
+    Record<string, boolean>
+  >({});
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionFeedbackState | null>(null);
+
+  // Limpa feedback/estados obsoletos ao trocar de rede ou modo de execução (AUD7-04)
+  useEffect(() => {
+    setFeedback(null);
+    setConfirmedBelowFloorBids({});
+  }, [chainId, executionMode]);
+
+  useEffect(() => {
+    setBidOfferIdInput("");
+  }, [chainId]);
 
   // ---------------------------------------------------------------------------
   // 3. Leitura Direta do Livro de Ofertas, Propostas e Pré-voo Bilateral via Multicall
@@ -158,10 +171,13 @@ export function SecondaryMarketTab({
         publicClient.getBlock({ blockTag: "latest" }),
       ]);
 
-      // Descoberta paginada segura via multicall em getOffer(1..N) e getBid(1..N)
+      // Descoberta paginada segura via multicall em getOffer(1..200) e getBid(1..200) (AUD7-05)
+      const MAX_DISCOVERY_ID = 200;
+      const BATCH_SIZE = 20;
       const offers: OnChainOffer[] = [];
-      for (let start = 1; start <= 60; start += 20) {
-        const calls = Array.from({ length: 20 }, (_, i) => ({
+      let offersTruncated = false;
+      for (let start = 1; start <= MAX_DISCOVERY_ID; start += BATCH_SIZE) {
+        const calls = Array.from({ length: BATCH_SIZE }, (_, i) => ({
           address: marketAddr,
           abi: SecondaryMarketAbi,
           functionName: "getOffer" as const,
@@ -193,11 +209,15 @@ export function SecondaryMarketTab({
           }
         }
         if (foundInBatch === 0 || !lastNonZero) break;
+        if (start + BATCH_SIZE > MAX_DISCOVERY_ID && lastNonZero) {
+          offersTruncated = true;
+        }
       }
 
       const bids: OnChainBid[] = [];
-      for (let start = 1; start <= 80; start += 20) {
-        const calls = Array.from({ length: 20 }, (_, i) => ({
+      let bidsTruncated = false;
+      for (let start = 1; start <= MAX_DISCOVERY_ID; start += BATCH_SIZE) {
+        const calls = Array.from({ length: BATCH_SIZE }, (_, i) => ({
           address: marketAddr,
           abi: SecondaryMarketAbi,
           functionName: "getBid" as const,
@@ -229,6 +249,9 @@ export function SecondaryMarketTab({
           }
         }
         if (foundInBatch === 0 || !lastNonZero) break;
+        if (start + BATCH_SIZE > MAX_DISCOVERY_ID && lastNonZero) {
+          bidsTruncated = true;
+        }
       }
 
       const sellerFeeBps = BigInt(feeConfig[0]);
@@ -324,6 +347,8 @@ export function SecondaryMarketTab({
         offers: [...offers].sort((a, b) => Number(b.offerId - a.offerId)),
         bids: [...bids].sort((a, b) => Number(b.bidId - a.bidId)),
         preflightByBidId,
+        offersTruncated,
+        bidsTruncated,
         feeConfig: {
           sellerFeeBps,
           buyerFeeBps,
@@ -792,16 +817,7 @@ export function SecondaryMarketTab({
       }
     });
 
-  if (!isDeployed) {
-    return (
-      <EmptyDeploymentNotice
-        chainId={chainId}
-        moduleName="Mercado Secundário"
-      />
-    );
-  }
-
-  // Cálculo da barra visual do Corredor Ganha-Ganha
+  // Cálculo da barra visual do Corredor Ganha-Ganha (sempre antes de qualquer return condicional — AUD7-01)
   const corridorBarMetrics = useMemo(() => {
     if (!interactiveEconomics) return null;
     const floor = Number(interactiveEconomics.sellerFloorPrice);
@@ -821,7 +837,17 @@ export function SecondaryMarketTab({
   }, [interactiveEconomics, simProposedGross]);
 
   const currentDay = 180 - remainingDays;
-  const nowChainTs = marketQuery.data?.blockTimestamp ?? BigInt(Math.floor(Date.now() / 1000));
+  // Evita Date.now() no render inicial (AUD7-08)
+  const nowChainTs = marketQuery.data?.blockTimestamp ?? 0n;
+
+  if (!isDeployed) {
+    return (
+      <EmptyDeploymentNotice
+        chainId={chainId}
+        moduleName="Mercado Secundário"
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -1295,7 +1321,7 @@ export function SecondaryMarketTab({
               Livro de Ofertas Abertas ({openOffers.length})
             </h3>
             <p className="text-xs text-slate-500">
-              Leitura direta de estado on-chain via <code className="font-mono">multicall</code> (sem depender de <code className="font-mono">eth_getLogs</code>), com revalidação bilateral automática antes do aceite DvP.
+              Leitura direta de estado on-chain via <code className="font-mono">multicall</code> (sem depender de <code className="font-mono">eth_getLogs</code>), com revalidação bilateral automática e Alerta de Proteção ao Vendedor antes do aceite DvP.
             </p>
           </div>
           <button
@@ -1306,6 +1332,12 @@ export function SecondaryMarketTab({
             {marketQuery.isFetching ? "Atualizando…" : "Atualizar Livro"}
           </button>
         </div>
+
+        {(marketQuery.data?.offersTruncated || marketQuery.data?.bidsTruncated) && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+            Exibindo os primeiros 200 registros de ofertas/propostas (limite de paginação por leitura direta).
+          </div>
+        )}
 
         {openOffers.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
@@ -1327,7 +1359,8 @@ export function SecondaryMarketTab({
                 },
               );
               const sellerPersona = personaForAddress(offer.seller);
-              const isOfferExpiredByTime = nowChainTs >= offer.expiresAt;
+              const isOfferExpiredByTime =
+                nowChainTs > 0n && nowChainTs >= offer.expiresAt;
               const isSellerActor =
                 activeActorAddress?.toLowerCase() === offer.seller.toLowerCase();
 
@@ -1439,23 +1472,65 @@ export function SecondaryMarketTab({
                         const preflight =
                           marketQuery.data?.preflightByBidId[bid.bidId.toString()];
                         const isBidOpen = bid.status === 0;
-                        const isBidExpiredByTime = nowChainTs >= bid.expiresAt;
+                        const isBidExpiredByTime =
+                          nowChainTs > 0n && nowChainTs >= bid.expiresAt;
+                        const bidKey = bid.bidId.toString();
+                        const refUnitPrice =
+                          parseTokenAmount(simRefPrice) ?? 1_100_000n;
+                        const bidEconomics =
+                          isBidOpen && refUnitPrice > 0n
+                            ? evaluateProposalEconomics({
+                                baseAmount: offer.baseAmount,
+                                referencePricePerUnit: refUnitPrice,
+                                proposedGrossTotal: bid.grossPrice,
+                                remainingSecondsToMaturity:
+                                  BigInt(remainingDays) * 86_400n,
+                                quoteSymbol: tokenSymbolOf(offer.quoteToken),
+                                sellerFeeBps: feeConfig.sellerFeeBps,
+                                buyerFeeBps: feeConfig.buyerFeeBps,
+                                primaryFeeBps: feeConfig.primaryFeeBps,
+                              })
+                            : null;
+                        const isBelowSellerFloor =
+                          bidEconomics?.priceBand === PriceBand.ABAIXO_DO_PISO;
+                        const isBelowFloorConfirmed = Boolean(
+                          confirmedBelowFloorBids[bidKey],
+                        );
 
                         return (
                           <div
-                            key={bid.bidId.toString()}
+                            key={bidKey}
                             className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs space-y-2.5"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-mono font-bold text-slate-900">
-                                  Proposta #{bid.bidId.toString()}
+                                  Proposta #{bidKey}
                                 </span>
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}
                                 >
                                   {statusMeta.label}
                                 </span>
+                                {bidEconomics && (
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      bidEconomics.priceBand ===
+                                      PriceBand.CORREDOR_GANHA_GANHA
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : bidEconomics.priceBand ===
+                                            PriceBand.ABAIXO_DO_PISO
+                                          ? "bg-rose-100 text-rose-800"
+                                          : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    {bidEconomics.priceBand} (
+                                    {formatSignedTokenAmount(
+                                      bidEconomics.sellerGainVsDirect,
+                                    )}{" "}
+                                    {tokenSymbolOf(offer.quoteToken)} vs. resgate)
+                                  </span>
+                                )}
                                 <span className="font-mono font-semibold text-slate-900">
                                   {formatTokenAmount(bid.grossPrice)}{" "}
                                   {tokenSymbolOf(offer.quoteToken)}
@@ -1473,6 +1548,46 @@ export function SecondaryMarketTab({
                                 · expira {formatTimestampPtBr(bid.expiresAt)}
                               </div>
                             </div>
+
+                            {/* Alerta de Proteção ao Vendedor antes de acceptBid (AUD7-03) */}
+                            {isBidOpen && bidEconomics && isBelowSellerFloor && (
+                              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-[11px] text-rose-950 space-y-2">
+                                <div className="font-bold text-rose-900">
+                                  {bidEconomics.alertTitlePtBr}
+                                </div>
+                                <p className="leading-relaxed">
+                                  {bidEconomics.alertMessagePtBr} Piso do vendedor (P_min):{" "}
+                                  <strong className="font-mono">
+                                    {formatTokenAmount(bidEconomics.sellerFloorPrice)}{" "}
+                                    {tokenSymbolOf(offer.quoteToken)}
+                                  </strong>{" "}
+                                  · Diferença face ao resgate direto:{" "}
+                                  <strong className="font-mono">
+                                    {formatSignedTokenAmount(
+                                      bidEconomics.sellerGainVsDirect,
+                                    )}{" "}
+                                    {tokenSymbolOf(offer.quoteToken)}
+                                  </strong>
+                                  .
+                                </p>
+                                <label className="flex items-start gap-2 font-medium text-rose-950 cursor-pointer pt-1">
+                                  <input
+                                    type="checkbox"
+                                    checked={isBelowFloorConfirmed}
+                                    onChange={(e) =>
+                                      setConfirmedBelowFloorBids((prev) => ({
+                                        ...prev,
+                                        [bidKey]: e.target.checked,
+                                      }))
+                                    }
+                                    className="mt-0.5 accent-rose-600"
+                                  />
+                                  <span>
+                                    Estou ciente de que esta proposta está abaixo do piso do vendedor e desejo aceitar o DvP mesmo assim.
+                                  </span>
+                                </label>
+                              </div>
+                            )}
 
                             {/* Pré-voo Bilateral Obrigatório antes de acceptBid */}
                             {isBidOpen && preflight && (
@@ -1521,13 +1636,22 @@ export function SecondaryMarketTab({
                               {isBidOpen && preflight?.allAllowed && !isBidExpiredByTime && (
                                 <button
                                   type="button"
-                                  disabled={!canWrite || busyKey !== null}
+                                  disabled={
+                                    !canWrite ||
+                                    busyKey !== null ||
+                                    (isBelowSellerFloor && !isBelowFloorConfirmed)
+                                  }
                                   onClick={() =>
                                     handleAcceptBid(offer, bid, false)
                                   }
+                                  title={
+                                    isBelowSellerFloor && !isBelowFloorConfirmed
+                                      ? "Marque a confirmação do Alerta de Proteção ao Vendedor acima para liberar o aceite."
+                                      : undefined
+                                  }
                                   className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                                 >
-                                  {busyKey === `accept-${bid.bidId.toString()}-norm`
+                                  {busyKey === `accept-${bidKey}-norm`
                                     ? "Liquidando DvP…"
                                     : "Aceitar Proposta (DvP)"}
                                 </button>

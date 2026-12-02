@@ -99,7 +99,7 @@ make dev
 As variáveis em [`.env.example`](../.env.example) são estritamente separadas por escopo:
 
 1. **Públicas do Frontend (`NEXT_PUBLIC_*`):** seguras para o navegador (`NEXT_PUBLIC_DEFAULT_CHAIN_ID=84532`, `NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL`, `NEXT_PUBLIC_ETH_SEPOLIA_RPC_URL`, `NEXT_PUBLIC_ENABLE_ANVIL=false`). Mesmo se `NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL` não for definida, o app usa fallback automático para `https://sepolia.base.org`.
-2. **Exclusivas de Servidor (`SANDBOX_*` — preparação para Modo Sandbox ao Vivo):** `SANDBOX_ENABLED=false` e `SANDBOX_SIGNER_PRIVATE_KEY` **jamais** podem receber o prefixo `NEXT_PUBLIC_`.
+2. **Exclusivas de Servidor (Modo Sandbox ao Vivo na Vercel):** `SANDBOX_ENABLED`, `DEPLOYER_PRIVATE_KEY`, `DEMO_MNEMONIC` e (opcionais) `BASE_SEPOLIA_RPC_URL` / `ETH_SEPOLIA_RPC_URL` **jamais** podem receber o prefixo `NEXT_PUBLIC_`. `DEPLOYER_PRIVATE_KEY` assina ações `ADMIN`/`COMPLIANCE`/`GOVERNANCE` e `auditTransferAttempt`; `DEMO_MNEMONIC` deriva `W1..W9` (índices HD `1..9`).
 3. **Exclusivas de Deploy Foundry:** `DEPLOYER_PRIVATE_KEY`, `BASE_SEPOLIA_RPC_URL`, `ETH_SEPOLIA_RPC_URL` e `ETHERSCAN_API_KEY`. Sob a **Etherscan API v2**, uma única chave multichain `ETHERSCAN_API_KEY` (gerada em `etherscan.io/apidashboard`) autentica a verificação de contratos tanto na **Base Sepolia (`84532`)** quanto na **Ethereum Sepolia (`11155111`)** — não sendo mais necessária uma `BASESCAN_API_KEY` separada nem URLs legadas da API v1.
 
 ### Política de Versionamento de Artefatos
@@ -134,11 +134,21 @@ Caso prefira apontar o **Root Directory** diretamente para `web`:
 
 ### Variáveis de Ambiente na Vercel (Production & Preview)
 ```text
+# Públicas (seguras para o navegador)
 NEXT_PUBLIC_DEFAULT_CHAIN_ID=84532
 NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL=https://sepolia.base.org
 NEXT_PUBLIC_ETH_SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
 NEXT_PUBLIC_ENABLE_ANVIL=false
+
+# Exclusivas de Servidor (NUNCA usar prefixo NEXT_PUBLIC_)
+# Defina SANDBOX_ENABLED=true + DEPLOYER_PRIVATE_KEY + DEMO_MNEMONIC para habilitar
+# o Modo Sandbox ao Vivo (demo instantânea sem MetaMask); caso contrário mantenha false.
 SANDBOX_ENABLED=false
+DEPLOYER_PRIVATE_KEY=
+DEMO_MNEMONIC=
+# RPCs dedicados opcionais apenas para o servidor (evitam 429 nas assinaturas Sandbox)
+BASE_SEPOLIA_RPC_URL=
+ETH_SEPOLIA_RPC_URL=
 ```
 
 > [!TIP]

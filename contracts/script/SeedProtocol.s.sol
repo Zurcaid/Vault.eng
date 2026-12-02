@@ -15,7 +15,7 @@ import {TestWallets} from "./TestWallets.sol";
 ///      - Etapa A: Cadastro temporariamente elegível (incluindo `deployer` como tesouraria e `W5`/`W9` com expiração natural +60s).
 ///      - Etapa B: Emissão inicial (`mint`) com `enforceConcentrationOnMint == false`, fechando exatamente 10.000 unidades de cada ativo.
 ///      - Etapa C: Aplicação dos estados restritos finais (`W4` revogada, `W6` em carência 12d4h, `W7` jurisdição 999, `W9` multi-falha).
-///      - Etapa D: Abastecimento opcional de ETH de gás em testnet para `W1`, `W2` e `W6` via `FUND_DEMO_WALLETS_ETH`.
+///      - Etapa D: Abastecimento opcional de ETH de gás em testnet para `W1`, `W2`, `W5` e `W6` via `FUND_DEMO_WALLETS_ETH`.
 contract SeedProtocol is ProtocolScriptBase {
     uint256 internal constant SCALE = TestWallets.TOKEN_SCALE; // 1_000_000 (6 casas decimais)
 
@@ -153,11 +153,12 @@ contract SeedProtocol is ProtocolScriptBase {
         registry.setIdentity(w.w9, TestWallets.JURISDICTION_RESTRICTED, ts.w9Lockup, ts.shortExpiry);
 
         // ---------------------------------------------------------------------
-        // Etapa D — Abastecimento mínimo de gás (ETH) em testnet para W1, W2 e W6
+        // Etapa D — Abastecimento mínimo de gás (ETH) em testnet para W1, W2, W5 e W6
         // ---------------------------------------------------------------------
         if (fundWei > 0) {
             _topUpGasIfNeeded(w.w1, fundWei);
             _topUpGasIfNeeded(w.w2, fundWei);
+            _topUpGasIfNeeded(w.w5, fundWei);
             _topUpGasIfNeeded(w.w6, fundWei);
         }
 
