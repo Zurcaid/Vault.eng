@@ -64,7 +64,7 @@ const QUICK_SCENARIOS: readonly QuickScenario[] = [
     id: "valid-p2p",
     label: "1. Válida (W1 → W2, 10 EURt)",
     badge: "Aprovada",
-    badgeClass: "bg-emerald-100 text-emerald-800",
+    badgeClass: "bg-success-soft text-success-text border border-success-border",
     token: "EURt",
     fromPersona: "W1",
     toPersona: "W2",
@@ -75,7 +75,7 @@ const QUICK_SCENARIOS: readonly QuickScenario[] = [
     id: "unregistered",
     label: "2. Não cadastrada (W1 → W3)",
     badge: "Bloqueada",
-    badgeClass: "bg-rose-100 text-rose-800",
+    badgeClass: "bg-danger-soft text-danger-text border border-danger-border",
     token: "EURt",
     fromPersona: "W1",
     toPersona: "W3",
@@ -86,7 +86,7 @@ const QUICK_SCENARIOS: readonly QuickScenario[] = [
     id: "multi-m1",
     label: "3. Multi-falha M1 (W6 → W8, 500 EURt)",
     badge: "Mask 0x0C00",
-    badgeClass: "bg-rose-100 text-rose-800",
+    badgeClass: "bg-danger-soft text-danger-text border border-danger-border",
     token: "EURt",
     fromPersona: "W6",
     toPersona: "W8",
@@ -97,7 +97,7 @@ const QUICK_SCENARIOS: readonly QuickScenario[] = [
     id: "concentration-edge",
     label: "4. Fronteira Concentração (W1 → W8, 320,000001)",
     badge: "6 casas",
-    badgeClass: "bg-amber-100 text-amber-800",
+    badgeClass: "bg-warning-soft text-warning-text border border-warning-border",
     token: "EURt",
     fromPersona: "W1",
     toPersona: "W8",
@@ -108,7 +108,7 @@ const QUICK_SCENARIOS: readonly QuickScenario[] = [
     id: "kyc-expired",
     label: "5. KYC Expirado (W5 → W2)",
     badge: "Expiração Auto",
-    badgeClass: "bg-rose-100 text-rose-800",
+    badgeClass: "bg-danger-soft text-danger-text border border-danger-border",
     token: "EURt",
     fromPersona: "W5",
     toPersona: "W2",
@@ -602,35 +602,35 @@ export function DirectTransferTab({
   return (
     <div className="space-y-6">
       {/* 5 Botões de Cenários Rápidos para Pitch */}
-      <section className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+            <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
               Cenários Rápidos de Demonstração (1 clique)
-            </h3>
-            <p className="text-xs text-slate-500">
+            </h2>
+            <p className="text-xs text-ink-secondary mt-0.5">
               Preenche automaticamente ativo, remetente sintético, destinatário e valor exato (6 casas decimais).
             </p>
           </div>
-          <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+          <span className="rounded-full bg-elevated-soft px-3 py-1 text-[11px] font-medium text-ink-secondary border border-subtle">
             W1..W9 = apelidos sintéticos off-chain (Zero PII)
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {QUICK_SCENARIOS.map((sc) => (
             <button
               key={sc.id}
               type="button"
               onClick={() => applyQuickScenario(sc)}
               title={sc.hint}
-              className="text-left rounded-xl border border-slate-200 bg-white p-3 hover:border-indigo-400 hover:shadow-xs transition-all cursor-pointer flex flex-col justify-between gap-2"
+              className="text-left rounded-xl border border-subtle bg-elevated-soft p-3.5 hover:border-active hover:bg-surface-solid transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5"
             >
-              <span className="text-xs font-semibold text-slate-900 leading-snug">
+              <span className="text-xs font-semibold text-ink leading-snug">
                 {sc.label}
               </span>
               <span
-                className={`self-start rounded-full px-2 py-0.5 text-[10px] font-semibold ${sc.badgeClass}`}
+                className={`self-start rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${sc.badgeClass}`}
               >
                 {sc.badge}
               </span>
@@ -641,13 +641,13 @@ export function DirectTransferTab({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Formulário de Transferência */}
-        <section className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
+        <section className="lg:col-span-6 vault-card rounded-2xl p-5 sm:p-6 space-y-6">
           {/* Seleção de Ativo */}
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+          <div className="space-y-2.5">
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
               1. Ativo Regulado (6 casas decimais)
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2.5">
               {REGULATED_TOKENS.map((t) => {
                 const active = t.symbol === selectedToken;
                 return (
@@ -655,16 +655,20 @@ export function DirectTransferTab({
                     key={t.symbol}
                     type="button"
                     onClick={() => setSelectedToken(t.symbol)}
-                    className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                    className={`rounded-xl border px-3.5 py-3 text-left transition-all duration-150 cursor-pointer ${
                       active
-                        ? "border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600"
-                        : "border-slate-200 bg-white hover:bg-slate-50"
+                        ? "border-active bg-gold-soft ring-1 ring-gold/25"
+                        : "border-subtle bg-elevated-soft hover:border-strong hover:bg-surface-solid"
                     }`}
                   >
-                    <div className="text-sm font-bold text-slate-900">
+                    <div
+                      className={`text-sm font-bold font-mono ${
+                        active ? "text-gold" : "text-ink"
+                      }`}
+                    >
                       {t.symbol}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate">
+                    <div className="text-[11px] text-ink-secondary truncate mt-0.5">
                       {t.name.split(" ")[0]}
                     </div>
                   </button>
@@ -674,24 +678,24 @@ export function DirectTransferTab({
           </div>
 
           {/* Métricas do Ativo / Saldo */}
-          <div className="grid grid-cols-3 gap-2.5 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="text-[11px] text-slate-500">Saldo disponível</div>
-              <div className="mt-0.5 font-mono font-semibold text-slate-900">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="vault-card-elevated rounded-xl p-3.5">
+              <div className="text-[11px] text-ink-secondary">Saldo disponível</div>
+              <div className="mt-1 font-mono font-semibold text-ink">
                 {formatTokenAmount(senderBalance)} {selectedToken}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="text-[11px] text-slate-500">Em custódia (Escrow)</div>
-              <div className="mt-0.5 font-mono font-semibold text-slate-900">
+            <div className="vault-card-elevated rounded-xl p-3.5">
+              <div className="text-[11px] text-ink-secondary">Em custódia (Escrow)</div>
+              <div className="mt-1 font-mono font-semibold text-ink">
                 {formatTokenAmount(senderEscrowed)} {selectedToken}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="text-[11px] text-slate-500">
+            <div className="vault-card-elevated rounded-xl p-3.5">
+              <div className="text-[11px] text-ink-secondary">
                 Teto ({formatBpsPercentPtBr(maxConcentrationBps ?? 2000)})
               </div>
-              <div className="mt-0.5 font-mono font-semibold text-slate-900">
+              <div className="mt-1 font-mono font-semibold text-ink">
                 {formatTokenAmount(concentrationCap)} {selectedToken}
               </div>
             </div>
@@ -700,29 +704,29 @@ export function DirectTransferTab({
           {/* Remetente (From) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
                 2. Remetente (From)
               </label>
-              <span className="text-[11px] font-mono text-slate-500">
+              <span className="text-[11px] font-mono text-ink-muted">
                 {activeSenderAddress ? shortenAddress(activeSenderAddress) : "Não selecionado"}
               </span>
             </div>
 
             {executionMode === "wallet" ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+              <div className="vault-card-elevated rounded-xl px-3.5 py-2.5 text-xs text-ink-secondary">
                 {connectedAddress ? (
                   <span>
                     Sincronizado com sua carteira conectada:{" "}
-                    <strong className="font-mono">{connectedAddress}</strong>
+                    <strong className="font-mono text-ink">{connectedAddress}</strong>
                   </span>
                 ) : (
-                  <span className="text-amber-800">
+                  <span className="text-warning-text">
                     Conecte a MetaMask no cabeçalho ou altere para Modo Sandbox / Somente Leitura.
                   </span>
                 )}
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <select
                   value={
                     executionMode === "sandbox"
@@ -740,7 +744,7 @@ export function DirectTransferTab({
                       setReadonlyFromPersona(next);
                     }
                   }}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  className="vault-select w-full rounded-xl px-3.5 py-2.5 text-xs font-medium"
                 >
                   {isSandboxAdminSender && (
                     <option value="" disabled>
@@ -764,14 +768,14 @@ export function DirectTransferTab({
                 </select>
 
                 {isSandboxAdminSender && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-xl border border-warning-border bg-warning-soft px-3.5 py-2.5 text-[11px] text-warning-text flex flex-wrap items-center justify-between gap-2">
                     <span>
                       A persona <strong>ADMIN</strong> é reservada para o Simulador de Compliance (Aba 3) e registro de auditoria (<code className="font-mono">auditTransferAttempt</code>). Troque para <strong>W1..W9</strong> para enviar transferências no Modo Sandbox.
                     </span>
                     <button
                       type="button"
                       onClick={() => onSelectSandboxPersona("W1")}
-                      className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 shrink-0 cursor-pointer"
+                      className="vault-btn-warning rounded-lg px-2.5 py-1 text-[11px] font-semibold shrink-0 cursor-pointer"
                     >
                       Trocar para W1
                     </button>
@@ -782,15 +786,15 @@ export function DirectTransferTab({
           </div>
 
           {/* Destinatário (To) */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
                 3. Destinatário (To)
               </label>
               {validRecipientAddress && (
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-ink-secondary">
                   Saldo destino:{" "}
-                  <strong className="font-mono text-slate-800">
+                  <strong className="font-mono text-ink">
                     {formatTokenAmount(recipientBalance)} {selectedToken}
                   </strong>
                 </span>
@@ -809,10 +813,10 @@ export function DirectTransferTab({
                       key={id}
                       type="button"
                       onClick={() => addr && setRecipientInput(addr)}
-                      className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-mono font-semibold transition-all duration-150 cursor-pointer ${
                         isSelected
-                          ? "border-indigo-600 bg-indigo-600 text-white"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                          ? "vault-btn-gold shadow-xs"
+                          : "border-subtle bg-elevated-soft text-ink-secondary hover:text-ink hover:border-strong"
                       }`}
                     >
                       {id}
@@ -827,10 +831,10 @@ export function DirectTransferTab({
               value={recipientInput}
               onChange={(e) => setRecipientInput(e.target.value)}
               placeholder="0x... ou clique em um chip W1..W9"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+              className="vault-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
             />
             {recipientInput.trim() && !validRecipientAddress && (
-              <p className="text-[11px] text-rose-600">
+              <p className="text-[11px] text-danger-text">
                 Informe um endereço EVM válido (42 caracteres iniciando com 0x).
               </p>
             )}
@@ -838,12 +842,12 @@ export function DirectTransferTab({
 
           {/* Valor */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
                 4. Quantidade ({selectedToken})
               </label>
-              <span className="text-[11px] text-slate-500">
-                Use vírgula para decimais (até 0,000001 {selectedToken}, sem separador de milhar)
+              <span className="text-[11px] text-ink-muted">
+                Use vírgula para decimais (até 0,000001 {selectedToken})
               </span>
             </div>
             <div className="relative">
@@ -853,14 +857,14 @@ export function DirectTransferTab({
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="Ex.: 10 ou 320,000001"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 pr-16 font-mono text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="vault-input w-full rounded-xl px-3.5 py-2.5 pr-16 font-mono text-sm font-semibold"
               />
-              <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
+              <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-gold">
                 {selectedToken}
               </span>
             </div>
             {parsedAmount === null && (
-              <p className="text-[11px] text-rose-600">
+              <p className="text-[11px] text-danger-text">
                 Valor inválido. Utilize números positivos com no máximo 6 casas decimais (ex.: 320,000001).
               </p>
             )}
@@ -868,20 +872,20 @@ export function DirectTransferTab({
         </section>
 
         {/* Diagnóstico Acionável em Tempo Real */}
-        <section className="lg:col-span-6 space-y-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        <section className="lg:col-span-6 space-y-5">
+          <div className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
                   Diagnóstico Pré-Voo On-Chain
-                </h3>
-                <p className="text-xs text-slate-500">
+                </h2>
+                <p className="text-xs text-ink-secondary mt-0.5">
                   Consulta em tempo real a{" "}
-                  <code className="font-mono">ComplianceEngine.simulateTransfer()</code>
+                  <code className="font-mono text-ink">ComplianceEngine.simulateTransfer()</code>
                 </p>
               </div>
               {isSimulating && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 animate-pulse">
+                <span className="rounded-full bg-gold-soft border border-gold-border px-2.5 py-0.5 text-[11px] font-semibold text-gold animate-pulse">
                   Simulando…
                 </span>
               )}
@@ -890,41 +894,41 @@ export function DirectTransferTab({
             {!activeSenderAddress ||
             !validRecipientAddress ||
             parsedAmount === null ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-xs text-slate-600 text-center">
+              <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-6 text-xs text-ink-secondary text-center">
                 Selecione remetente, destinatário válido e quantidade para visualizar o diagnóstico de compliance em tempo real.
               </div>
             ) : !translatedDiagnosis ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-xs text-slate-600 text-center">
+              <div className="vault-card-elevated rounded-xl p-6 text-xs text-ink-secondary text-center">
                 Consultando contrato ComplianceEngine na rede…
               </div>
             ) : translatedDiagnosis.allowed ? (
               /* BANNER VERDE — APROVADO */
-              <div className="rounded-2xl border border-emerald-300 bg-emerald-50/75 p-4 space-y-3">
+              <div className="rounded-2xl border border-success-border bg-success-soft p-4 sm:p-5 space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-white text-xs font-bold">
+                  <div className="flex items-center gap-2.5">
+                    <span className="vault-btn-success inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold shrink-0">
                       ✓
                     </span>
-                    <span className="text-sm font-bold text-emerald-950">
+                    <span className="text-sm font-bold text-ink">
                       {translatedDiagnosis.primary.titlePtBr}
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded">
+                  <span className="font-mono text-[11px] font-semibold text-success-text bg-surface-solid/80 border border-success-border px-2 py-0.5 rounded-md">
                     mask: 0x0000
                   </span>
                 </div>
 
-                <p className="text-xs text-emerald-900">
+                <p className="text-xs text-ink-secondary leading-relaxed">
                   {translatedDiagnosis.primary.messagePtBr}
                 </p>
 
                 {senderBalance !== undefined && parsedAmount > senderBalance && (
-                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                  <div className="rounded-xl border border-warning-border bg-warning-soft px-3.5 py-2.5 text-xs text-warning-text">
                     <strong>Atenção de saldo:</strong> a transferência passa nas regras de compliance, mas o saldo disponível ({formatTokenAmount(senderBalance)} {selectedToken}) é inferior ao valor solicitado ({formatTokenAmount(parsedAmount)} {selectedToken}).
                   </div>
                 )}
 
-                <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                <div className="pt-1 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     disabled={!canWriteTransfer || busyAction !== null}
@@ -934,7 +938,7 @@ export function DirectTransferTab({
                         ? "Selecione uma persona W1..W9 para assinar transferências no Modo Sandbox."
                         : undefined
                     }
-                    className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
+                    className="vault-btn-success rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-45 cursor-pointer"
                   >
                     {busyAction === "transfer"
                       ? "Executando on-chain…"
@@ -942,12 +946,12 @@ export function DirectTransferTab({
                   </button>
 
                   {!canWrite && (
-                    <span className="text-[11px] text-emerald-800">
+                    <span className="text-[11px] text-success-text">
                       Ative o Modo Sandbox ou conecte sua carteira para enviar.
                     </span>
                   )}
                   {isSandboxAdminSender && (
-                    <span className="text-[11px] text-amber-800">
+                    <span className="text-[11px] text-warning-text">
                       Troque a persona de ADMIN para W1..W9 para assinar transferências.
                     </span>
                   )}
@@ -955,26 +959,26 @@ export function DirectTransferTab({
               </div>
             ) : (
               /* BANNER VERMELHO — BLOQUEADO (COM CHECKLIST MULTI-FALHA) */
-              <div className="rounded-2xl border border-rose-300 bg-rose-50/75 p-4 space-y-3.5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="rounded-2xl border border-danger-border bg-danger-soft p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2.5">
                   <div className="flex items-start gap-2.5">
-                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white text-xs font-bold mt-0.5">
+                    <span className="vault-btn-danger inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold mt-0.5">
                       !
                     </span>
                     <div>
-                      <div className="text-sm font-bold text-rose-950">
+                      <div className="text-sm font-bold text-ink">
                         Transferência bloqueada: {translatedDiagnosis.primary.titlePtBr}
                       </div>
-                      <p className="text-xs text-rose-900 mt-0.5">
+                      <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
                         {translatedDiagnosis.primary.messagePtBr}
                       </p>
                     </div>
                   </div>
                   <div className="font-mono text-[11px] text-right shrink-0">
-                    <div className="rounded bg-rose-200/80 px-2 py-0.5 font-bold text-rose-950">
+                    <div className="rounded-md bg-surface-solid/85 border border-danger-border px-2 py-0.5 font-bold text-danger-text">
                       mask: {translatedDiagnosis.failureMaskHex}
                     </div>
-                    <div className="text-rose-800 mt-0.5">
+                    <div className="text-danger-text mt-1">
                       {translatedDiagnosis.failures.length}{" "}
                       {translatedDiagnosis.failures.length === 1
                         ? "pendência"
@@ -984,22 +988,22 @@ export function DirectTransferTab({
                 </div>
 
                 {/* Checklist Completo de Falhas Simultâneas */}
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {translatedDiagnosis.failures.map((item, idx) => (
                     <div
                       key={item.id}
-                      className="rounded-xl border border-rose-200 bg-white/90 p-3 text-xs space-y-1"
+                      className="rounded-xl border border-subtle bg-surface-solid/90 p-3.5 text-xs space-y-1.5"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-semibold text-slate-900">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="font-semibold text-ink">
                           {idx + 1}. {item.titlePtBr}
                         </span>
-                        <span className="font-mono text-[10px] text-rose-800 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                        <span className="font-mono text-[10px] text-danger-text bg-danger-soft px-2 py-0.5 rounded-md border border-danger-border">
                           {item.id} · {item.bitHex}
                         </span>
                       </div>
-                      <p className="text-slate-700">{item.messagePtBr}</p>
-                      <p className="font-medium text-slate-900">
+                      <p className="text-ink-secondary leading-relaxed">{item.messagePtBr}</p>
+                      <p className="font-medium text-ink">
                         Ação recomendada: {item.actionPtBr}
                       </p>
                     </div>
@@ -1013,7 +1017,7 @@ export function DirectTransferTab({
                     onClick={() =>
                       setAmountInput(formatTokenInput(maxAllowedToSuggest))
                     }
-                    className="w-full rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 transition-colors cursor-pointer"
+                    className="w-full rounded-xl border border-gold-border bg-gold-soft px-3.5 py-2.5 text-xs font-semibold text-gold hover:border-active transition-colors cursor-pointer"
                   >
                     Ajustar valor para {formatTokenAmount(maxAllowedToSuggest)}{" "}
                     {selectedToken} (máximo permitido hoje)
@@ -1021,12 +1025,12 @@ export function DirectTransferTab({
                 )}
 
                 {/* Botões de Prova de Burla e Registro em Auditoria */}
-                <div className="pt-1 border-t border-rose-200 flex flex-wrap gap-2">
+                <div className="pt-2 border-t border-danger-border flex flex-wrap gap-2.5">
                   <button
                     type="button"
                     disabled={!canWriteTransfer || busyAction !== null}
                     onClick={() => handleExecuteTransfer(true)}
-                    className="rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50 transition-colors cursor-pointer"
+                    className="vault-btn-danger rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer"
                     title={
                       isSandboxAdminSender
                         ? "Troque a persona de ADMIN para W1..W9 para enviar o Teste de Burla."
@@ -1042,7 +1046,7 @@ export function DirectTransferTab({
                     type="button"
                     disabled={!canWrite || busyAction !== null}
                     onClick={handleAuditBlock}
-                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer"
+                    className="vault-btn-secondary rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer"
                   >
                     {busyAction === "audit"
                       ? "Registrando auditoria…"
@@ -1051,7 +1055,7 @@ export function DirectTransferTab({
                 </div>
 
                 {!canWrite && (
-                  <p className="text-[11px] text-rose-800">
+                  <p className="text-[11px] text-danger-text">
                     Para enviar o Teste de Burla ou gravar na trilha de auditoria, selecione o Modo Sandbox ou conecte sua carteira MetaMask.
                   </p>
                 )}

@@ -26,6 +26,7 @@ import type {
   SandboxPersonaId,
   SandboxStatusResponse,
 } from "@/lib/protocol";
+import { useTheme } from "./ThemeProvider";
 import { AuditAndProofsTab } from "./tabs/AuditAndProofsTab";
 import { ComplianceSimulatorTab } from "./tabs/ComplianceSimulatorTab";
 import { DirectTransferTab } from "./tabs/DirectTransferTab";
@@ -33,26 +34,35 @@ import { SecondaryMarketTab } from "./tabs/SecondaryMarketTab";
 
 type TabId = "transfer" | "market" | "simulator" | "audit";
 
-const DAPP_TABS: readonly { id: TabId; label: string; subtitle: string }[] = [
+const DAPP_TABS: readonly {
+  id: TabId;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+}[] = [
   {
     id: "transfer",
     label: "Transferência Direta",
-    subtitle: "Pré-voo multi-falha & Teste de Burla",
+    shortLabel: "Transferência Direta",
+    subtitle: "Pré-voo multi-falha em tempo real & Teste de Burla on-chain",
   },
   {
     id: "market",
     label: "Mercado Secundário",
-    subtitle: "Corredor Ganha-Ganha & DvP Atômico",
+    shortLabel: "Mercado Secundário",
+    subtitle: "Corredor Ganha-Ganha, livro de ofertas & liquidação atômica DvP",
   },
   {
     id: "simulator",
     label: "Simulador de Compliance",
-    subtitle: "Carteiras W1..W9 (Zero PII)",
+    shortLabel: "Simulador de Compliance",
+    subtitle: "Identidades técnicas W1..W9 (Zero PII) & governança emergencial",
   },
   {
     id: "audit",
     label: "Auditoria, Provas & Lastro",
-    subtitle: "Provas On-Chain & Feed Paginado",
+    shortLabel: "Auditoria & Lastro",
+    subtitle: "Prova de reservas, evidências criptográficas & trilha de eventos",
   },
 ] as const;
 
@@ -66,14 +76,80 @@ function useHasMounted(): boolean {
   );
 }
 
+function SunIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2.2M12 19.8V22M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2 12h2.2M19.8 12H22M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" />
+    </svg>
+  );
+}
+
+function MoonIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </svg>
+  );
+}
+
+function MenuIcon({ open, className }: { open: boolean; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      {open ? (
+        <>
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </>
+      ) : (
+        <>
+          <path d="M4 7h16" />
+          <path d="M4 12h16" />
+          <path d="M4 17h16" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function ProtocolShell() {
   const hasMounted = useHasMounted();
+  const { theme, mounted: themeMounted, toggleTheme } = useTheme();
   const [selectedChainId, setSelectedChainId] = useState<SupportedChainId>(
     () => getDefaultChainId(),
   );
   const [activeTab, setActiveTab] = useState<TabId>("transfer");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [executionMode, setExecutionMode] = useState<ExecutionMode>("readonly");
   const [userPickedMode, setUserPickedMode] = useState(false);
+  const [walletConnectAttempted, setWalletConnectAttempted] = useState(false);
   const [sandboxPersona, setSandboxPersona] = useState<SandboxPersonaId>("W1");
   const [refreshNonce, setRefreshNonce] = useState(0);
 
@@ -81,6 +157,7 @@ export function ProtocolShell() {
   const {
     connectors,
     connect,
+    reset: resetConnect,
     isPending: isConnecting,
     error: connectError,
   } = useConnect();
@@ -143,6 +220,13 @@ export function ProtocolShell() {
     isConnected,
   ]);
 
+  // Limpa aviso de erro de conexão caso o usuário conecte ou saia do modo Carteira Própria
+  useEffect(() => {
+    if (isConnected || executionMode !== "wallet") {
+      setWalletConnectAttempted(false);
+    }
+  }, [isConnected, executionMode]);
+
   // Leitura ao vivo do bloco atual sem exigir carteira conectada
   const {
     data: rawBlockNumber,
@@ -167,6 +251,9 @@ export function ProtocolShell() {
   const isWrongWalletChain =
     isWalletConnected && walletChainId !== selectedChainId;
 
+  const activeTabMeta =
+    DAPP_TABS.find((t) => t.id === activeTab) ?? DAPP_TABS[0];
+
   const handleSelectChain = (targetId: SupportedChainId) => {
     setSelectedChainId(targetId);
     if (isWalletConnected && walletChainId !== targetId) {
@@ -177,13 +264,18 @@ export function ProtocolShell() {
   const handleSelectMode = (mode: ExecutionMode) => {
     setUserPickedMode(true);
     setExecutionMode(mode);
+    if (mode !== "wallet") {
+      setWalletConnectAttempted(false);
+      resetConnect();
+    }
   };
 
   const handleConnectMetaMask = () => {
     const injectedConnector = connectors[0];
+    setUserPickedMode(true);
+    setExecutionMode("wallet");
+    setWalletConnectAttempted(true);
     if (injectedConnector) {
-      setUserPickedMode(true);
-      setExecutionMode("wallet");
       connect({ connector: injectedConnector, chainId: selectedChainId });
     }
   };
@@ -198,6 +290,17 @@ export function ProtocolShell() {
     setRefreshNonce((n) => n + 1);
   };
 
+  const handleSelectTab = (tabId: TabId) => {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
+  };
+
+  const showWalletConnectError =
+    hasMounted &&
+    executionMode === "wallet" &&
+    walletConnectAttempted &&
+    Boolean(connectError);
+
   const tabProps = {
     chainId: selectedChainId,
     executionMode,
@@ -210,51 +313,104 @@ export function ProtocolShell() {
     onRefreshGlobal: handleRefreshGlobal,
   };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
-      {/* Cabeçalho Institucional */}
-      <header className="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-20">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-3.5 space-y-3">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold tracking-tight text-sm shrink-0">
-                RWA
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
-                    Vault.eng · Protocolo de Ativos Tokenizados Regulados
-                  </h1>
-                  <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                    {isDeployed ? "On-Chain Ativo" : "Aguardando Deploy"}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500">
-                  <span className="font-medium text-slate-700">
-                    EURt · USDt · GBPt
-                  </span>{" "}
-                  · Compliance Explicável On-Chain &amp; Mercado Secundário Fechado (DvP)
-                </p>
-              </div>
-            </div>
+  const isDark = themeMounted ? theme === "dark" : true;
 
-            {/* Bloco Ao Vivo + Rede + MetaMask */}
-            <div className="flex flex-wrap items-center gap-2">
+  return (
+    <div className="min-h-screen flex flex-col text-ink relative">
+      {/* =================================================================== */}
+      {/* CABEÇALHO SUPERIOR FIXO — LOGO, NAVEGAÇÃO PRINCIPAL & TEMA          */}
+      {/* =================================================================== */}
+      <header
+        className="sticky top-0 z-40 border-b border-subtle backdrop-blur-md transition-colors duration-200"
+        style={{ backgroundColor: "var(--bg-header)" }}
+      >
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="flex h-16 sm:h-[68px] items-center justify-between gap-4">
+            {/* Esquerda: Emblema Vault Engineering + Assinatura Tipográfica */}
+            <button
+              type="button"
+              onClick={() => handleSelectTab("transfer")}
+              className="flex items-center gap-3 text-left group shrink-0 cursor-pointer"
+              aria-label="Vault Engineering — Ir para Transferência Direta"
+            >
+              <div className="relative h-10 w-10 sm:h-11 sm:w-11 shrink-0 overflow-hidden rounded-lg bg-[#161412] border border-[#D4AF63]/45 shadow-xs transition-transform duration-200 group-hover:border-[#D4AF63]/80">
+                <img
+                  src="/vaultEngineering_logo.jpg"
+                  alt="Logo Vault Engineering"
+                  className="absolute pointer-events-none select-none"
+                  style={{
+                    width: "365%",
+                    maxWidth: "none",
+                    left: "50%",
+                    top: "-24.5%",
+                    transform: "translateX(-50%)",
+                  }}
+                />
+              </div>
+              <div className="leading-tight">
+                <div className="font-serif text-lg sm:text-[21px] font-semibold tracking-tight text-ink">
+                  Vault Engineering
+                </div>
+                <div className="text-[10px] font-medium uppercase tracking-[0.16em] text-gold">
+                  Regulated RWA Protocol
+                </div>
+              </div>
+            </button>
+
+            {/* Centro (Desktop): Navegação Principal das 4 Visões */}
+            <nav
+              aria-label="Navegação principal"
+              className="hidden lg:flex items-center h-full gap-1"
+            >
+              {DAPP_TABS.map((tab) => {
+                const isActive = tab.id === activeTab;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleSelectTab(tab.id)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`relative h-full px-3.5 xl:px-4 inline-flex items-center text-[13px] font-medium transition-colors duration-200 cursor-pointer ${
+                      isActive
+                        ? "text-ink bg-gold-soft/70"
+                        : "text-ink-secondary hover:text-ink hover:bg-gold-soft/35"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-2.5 bottom-0 h-[2px] rounded-full bg-gold"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Direita: Rede + Bloco ao Vivo + Switch Claro/Escuro + Menu Mobile */}
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              {/* Indicador discreto de rede ativa + bloco */}
               <div
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                className="hidden sm:inline-flex items-center gap-2 rounded-full border border-subtle bg-surface-solid/80 px-3 py-1.5 text-[11px]"
                 title={`Leitura pública via RPC (${activeChainMeta.name})`}
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 rounded-full shrink-0 ${
                     isBlockError
-                      ? "bg-rose-500"
+                      ? "bg-danger"
                       : blockNumber !== undefined
-                        ? "bg-emerald-500 animate-pulse"
-                        : "bg-amber-400"
+                        ? "bg-success animate-pulse"
+                        : "bg-warning"
                   }`}
                 />
-                <span className="text-slate-500 font-medium">Bloco</span>
-                <span className="font-mono font-semibold text-slate-900">
+                <span className="font-medium text-ink-secondary">
+                  {activeChainMeta.shortLabel}
+                </span>
+                <span className="text-ink-muted" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-mono font-semibold text-ink">
                   {isBlockLoading
                     ? "…"
                     : isBlockError
@@ -265,220 +421,364 @@ export function ProtocolShell() {
                 </span>
               </div>
 
-              {/* Seletor de Rede */}
-              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5">
-                {SUPPORTED_CHAINS.map((chain) => {
-                  const id = chain.id as SupportedChainId;
-                  const meta = CHAIN_METADATA[id];
-                  const isSelected = selectedChainId === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => handleSelectChain(id)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                        isSelected
-                          ? "bg-slate-900 text-white"
-                          : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-                      }`}
-                    >
-                      {meta.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {isWrongWalletChain && (
-                <button
-                  type="button"
-                  onClick={handleSwitchToSelectedChain}
-                  disabled={isSwitching}
-                  className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-60 cursor-pointer"
+              {/* Switch de Tema Claro / Escuro (Pill Acessível) */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isDark}
+                aria-label={
+                  isDark
+                    ? "Alternar para tema claro"
+                    : "Alternar para tema escuro"
+                }
+                title={isDark ? "Modo Claro" : "Modo Escuro"}
+                onClick={toggleTheme}
+                className="relative inline-flex h-8 w-[60px] items-center rounded-full border border-strong bg-elevated p-1 transition-colors duration-200 hover:border-active cursor-pointer shrink-0"
+              >
+                <span className="flex w-full items-center justify-between px-1">
+                  <SunIcon
+                    className={`h-3.5 w-3.5 transition-opacity duration-200 ${
+                      isDark ? "text-ink-muted opacity-55" : "text-gold opacity-100"
+                    }`}
+                  />
+                  <MoonIcon
+                    className={`h-3.5 w-3.5 transition-opacity duration-200 ${
+                      isDark ? "text-gold opacity-100" : "text-ink-muted opacity-55"
+                    }`}
+                  />
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-surface-solid border border-gold-border shadow-xs transition-transform duration-200 ${
+                    isDark ? "translate-x-[26px]" : "translate-x-0"
+                  }`}
                 >
-                  {isSwitching ? "Trocando…" : `Trocar p/ ${activeChainMeta.name}`}
-                </button>
-              )}
+                  {isDark ? (
+                    <MoonIcon className="h-3.5 w-3.5 text-gold" />
+                  ) : (
+                    <SunIcon className="h-3.5 w-3.5 text-gold" />
+                  )}
+                </span>
+              </button>
 
-              {isWalletConnected && address ? (
-                <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs">
-                  <span className="font-mono font-medium text-emerald-900">
-                    {shortenAddress(address)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => disconnect()}
-                    className="text-emerald-700 hover:text-emerald-950 font-semibold underline cursor-pointer"
-                  >
-                    Sair
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleConnectMetaMask}
-                  disabled={!hasMounted || isConnecting}
-                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
-                >
-                  {hasMounted && isConnecting
-                    ? "Conectando…"
-                    : "Conectar MetaMask"}
-                </button>
-              )}
+              {/* Botão Menu Mobile / Tablet */}
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                aria-expanded={mobileMenuOpen}
+                aria-controls="mobile-nav-drawer"
+                aria-label="Abrir menu de navegação"
+                className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-strong bg-surface-solid text-ink hover:border-active cursor-pointer"
+              >
+                <MenuIcon open={mobileMenuOpen} className="h-4.5 w-4.5" />
+              </button>
             </div>
           </div>
+        </div>
 
-          {/* Barra de Modo de Execução + Seletor de Persona Sandbox */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2.5 border-t border-slate-100">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Modo de Execução:
-              </span>
-              <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 gap-0.5">
-                {sandboxEnabledForChain && (
+        {/* Drawer / Menu Suspenso Mobile & Tablet */}
+        {mobileMenuOpen && (
+          <div
+            id="mobile-nav-drawer"
+            className="lg:hidden border-t border-subtle bg-surface-solid/95 backdrop-blur-md"
+          >
+            <nav
+              aria-label="Navegação mobile"
+              className="mx-auto max-w-7xl px-4 py-3 space-y-1.5"
+            >
+              {DAPP_TABS.map((tab) => {
+                const isActive = tab.id === activeTab;
+                return (
                   <button
+                    key={tab.id}
                     type="button"
-                    onClick={() => handleSelectMode("sandbox")}
-                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                      executionMode === "sandbox"
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
+                    onClick={() => handleSelectTab(tab.id)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                      isActive
+                        ? "border-active bg-gold-soft text-ink"
+                        : "border-transparent hover:bg-elevated-soft text-ink-secondary"
                     }`}
                   >
-                    Modo Sandbox (Demo Instantânea)
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-ink">
+                        {tab.label}
+                      </span>
+                      {isActive && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-gold" />
+                      )}
+                    </div>
+                    <div className="text-[11px] text-ink-secondary mt-0.5">
+                      {tab.subtitle}
+                    </div>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleSelectMode("wallet")}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                    executionMode === "wallet"
-                      ? "bg-slate-900 text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  Carteira Própria (MetaMask)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectMode("readonly")}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                    executionMode === "readonly"
-                      ? "bg-slate-700 text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  Somente Leitura
-                </button>
+                );
+              })}
+
+              {/* Status de rede mobile */}
+              <div className="pt-2 mt-2 border-t border-subtle flex items-center justify-between text-[11px] text-ink-secondary sm:hidden">
+                <span>Rede ativa: {activeChainMeta.name}</span>
+                <span className="font-mono font-semibold text-ink">
+                  {isBlockLoading
+                    ? "…"
+                    : isBlockError
+                      ? "RPC offline"
+                      : blockNumber !== undefined
+                        ? `Bloco #${blockNumber.toLocaleString("pt-BR")}`
+                        : "—"}
+                </span>
               </div>
+            </nav>
+          </div>
+        )}
+      </header>
+
+      {/* =================================================================== */}
+      {/* SUB-BARRA INSTITUCIONAL — MODO DE EXECUÇÃO, PERSONA, REDE & WALLET  */}
+      {/* =================================================================== */}
+      <div
+        className="border-b border-subtle backdrop-blur-sm"
+        style={{ backgroundColor: "var(--bg-subbar)" }}
+      >
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+          {/* Esquerda: Modo de Execução + Persona Sandbox */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+              Execução
+            </span>
+            <div className="inline-flex flex-wrap items-center rounded-lg border border-subtle bg-surface-solid/85 p-0.5 gap-0.5">
+              {sandboxEnabledForChain && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode("sandbox")}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                    executionMode === "sandbox"
+                      ? "vault-btn-gold shadow-xs"
+                      : "text-ink-secondary hover:text-ink"
+                  }`}
+                >
+                  Modo Sandbox
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleSelectMode("wallet")}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                  executionMode === "wallet"
+                    ? "vault-btn-primary shadow-xs"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                Carteira Própria
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMode("readonly")}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                  executionMode === "readonly"
+                    ? "bg-elevated text-ink border border-strong"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                Somente Leitura
+              </button>
             </div>
 
             {/* Seletor de Persona quando em Modo Sandbox */}
-            {hasMounted && executionMode === "sandbox" && sandboxEnabledForChain && (
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="sandbox-persona-select"
-                  className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700 shrink-0"
+            {hasMounted &&
+              executionMode === "sandbox" &&
+              sandboxEnabledForChain && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="sandbox-persona-select"
+                    className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold shrink-0"
+                  >
+                    Persona
+                  </label>
+                  <select
+                    id="sandbox-persona-select"
+                    value={sandboxPersona}
+                    onChange={(e) =>
+                      setSandboxPersona(e.target.value as SandboxPersonaId)
+                    }
+                    className="vault-select rounded-lg px-2.5 py-1 text-xs font-semibold max-w-[230px] sm:max-w-none"
+                  >
+                    {personasForChain.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label} ({shortenAddress(p.address)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+          </div>
+
+          {/* Direita: Seletor de Rede + Status Deploy + Carteira MetaMask */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
+                isDeployed
+                  ? "bg-success-soft text-success-text border-success-border"
+                  : "bg-warning-soft text-warning-text border-warning-border"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isDeployed ? "bg-success" : "bg-warning"
+                }`}
+              />
+              {isDeployed ? "On-Chain Ativo" : "Aguardando Deploy"}
+            </span>
+
+            {/* Seletor de Rede */}
+            <div className="inline-flex items-center rounded-lg border border-subtle bg-surface-solid/85 p-0.5">
+              {SUPPORTED_CHAINS.map((chain) => {
+                const id = chain.id as SupportedChainId;
+                const meta = CHAIN_METADATA[id];
+                const isSelected = selectedChainId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSelectChain(id)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-gold-soft text-gold border border-gold-border"
+                        : "text-ink-secondary hover:text-ink"
+                    }`}
+                  >
+                    {meta.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isWrongWalletChain && (
+              <button
+                type="button"
+                onClick={handleSwitchToSelectedChain}
+                disabled={isSwitching}
+                className="vault-btn-warning rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+              >
+                {isSwitching ? "Trocando…" : `Trocar p/ ${activeChainMeta.name}`}
+              </button>
+            )}
+
+            {isWalletConnected && address ? (
+              <div className="inline-flex items-center gap-2 rounded-lg border border-success-border bg-success-soft px-2.5 py-1 text-xs">
+                <span className="font-mono font-semibold text-success-text">
+                  {shortenAddress(address)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => disconnect()}
+                  className="text-success-text hover:underline font-semibold cursor-pointer"
                 >
-                  Persona Ativa:
-                </label>
-                <select
-                  id="sandbox-persona-select"
-                  value={sandboxPersona}
-                  onChange={(e) =>
-                    setSandboxPersona(e.target.value as SandboxPersonaId)
-                  }
-                  className="rounded-lg border border-indigo-300 bg-indigo-50/70 px-2.5 py-1 text-xs font-semibold text-indigo-950 focus:border-indigo-500 focus:outline-none"
-                >
-                  {personasForChain.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label} ({shortenAddress(p.address)})
-                    </option>
-                  ))}
-                </select>
+                  Sair
+                </button>
               </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleConnectMetaMask}
+                disabled={!hasMounted || isConnecting}
+                className="vault-btn-primary rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+              >
+                {hasMounted && isConnecting
+                  ? "Conectando…"
+                  : "Conectar MetaMask"}
+              </button>
             )}
           </div>
         </div>
-      </header>
-
-      {/* Banner Discreto de Ambiente de Demonstração & Transparência Regulatória */}
-      <div className="border-b border-slate-200/80 bg-slate-900 text-slate-200">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 font-semibold text-indigo-200 border border-indigo-400/30">
-              Ambiente de Demonstração ({activeChainMeta.name})
-            </span>
-            <span>
-              {hasMounted && executionMode === "sandbox" && sandboxEnabledForChain
-                ? "Modo Sandbox ao vivo ativo: assinaturas executadas com segurança no servidor em rede de testes (sem precisar de MetaMask)."
-                : "Ativos fictícios EURt/USDt/GBPt com apelidos sintéticos off-chain W1..W9 (Zero PII on-chain)."}
-            </span>
-          </div>
-          <span className="text-slate-400">
-            Protótipo em rede de testes · Não equivale a certificação regulatória
-          </span>
-        </div>
       </div>
 
-      {/* Conteúdo Principal */}
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 space-y-6">
-        {hasMounted && connectError && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-            <strong className="font-semibold">Conexão de carteira:</strong>{" "}
-            {connectError.message}. Você pode continuar normalmente no Modo Sandbox ou Somente Leitura.
+      {/* =================================================================== */}
+      {/* CONTEÚDO PRINCIPAL                                                  */}
+      {/* =================================================================== */}
+      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 py-7 sm:py-9 space-y-7">
+        {/* Cabeçalho Editorial do Módulo Ativo */}
+        <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-subtle">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-gold">
+              <span>EURt · USDt · GBPt</span>
+              <span className="text-ink-muted" aria-hidden="true">
+                /
+              </span>
+              <span className="text-ink-secondary">
+                {activeChainMeta.name}
+              </span>
+            </div>
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-ink">
+              {activeTabMeta.label}
+            </h1>
+            <p className="text-xs sm:text-sm text-ink-secondary max-w-2xl">
+              {activeTabMeta.subtitle}
+            </p>
+          </div>
+
+          <div className="inline-flex items-center gap-2 self-start sm:self-end rounded-full border border-subtle bg-surface px-3.5 py-1.5 text-[11px] text-ink-secondary backdrop-blur-md">
+            <span className="h-1.5 w-1.5 rounded-full bg-gold shrink-0" />
+            <span>
+              {hasMounted && executionMode === "sandbox" && sandboxEnabledForChain
+                ? "Sandbox ativo · assinaturas em testnet via servidor"
+                : executionMode === "wallet"
+                  ? "Carteira própria · assinatura direta via MetaMask"
+                  : "Leitura pública on-chain · Zero PII"}
+            </span>
+          </div>
+        </section>
+
+        {/* Aviso de erro de carteira: exibido SOMENTE se o usuário escolher Carteira Própria e clicar para conectar */}
+        {showWalletConnectError && connectError && (
+          <div className="rounded-2xl border border-warning-border bg-warning-soft px-4 py-3 text-xs text-warning-text flex flex-wrap items-center justify-between gap-2 backdrop-blur-md">
+            <div>
+              <strong className="font-semibold">Conexão de carteira:</strong>{" "}
+              {connectError.message}. Você pode continuar normalmente no Modo
+              Sandbox ou Somente Leitura.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setWalletConnectAttempted(false);
+                resetConnect();
+              }}
+              className="text-[11px] font-semibold underline hover:opacity-80 cursor-pointer"
+            >
+              Dispensar
+            </button>
           </div>
         )}
-
-        {/* Navegação das 4 Abas Reais */}
-        <nav
-          aria-label="Módulos do dApp"
-          className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
-        >
-          {DAPP_TABS.map((tab) => {
-            const isActive = tab.id === activeTab;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer ${
-                  isActive
-                    ? "border-indigo-600 bg-white shadow-sm ring-1 ring-indigo-600"
-                    : "border-slate-200 bg-white/70 hover:bg-white hover:border-slate-300"
-                }`}
-              >
-                <div
-                  className={`text-xs sm:text-sm font-semibold ${
-                    isActive ? "text-indigo-700" : "text-slate-900"
-                  }`}
-                >
-                  {tab.label}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                  {tab.subtitle}
-                </div>
-              </button>
-            );
-          })}
-        </nav>
 
         {/* Módulo Ativo */}
         <div>
           {activeTab === "transfer" && <DirectTransferTab {...tabProps} />}
           {activeTab === "market" && <SecondaryMarketTab {...tabProps} />}
-          {activeTab === "simulator" && <ComplianceSimulatorTab {...tabProps} />}
+          {activeTab === "simulator" && (
+            <ComplianceSimulatorTab {...tabProps} />
+          )}
           {activeTab === "audit" && <AuditAndProofsTab {...tabProps} />}
         </div>
       </main>
 
-      {/* Rodapé Institucional */}
-      <footer className="border-t border-slate-200 bg-white py-5 mt-8">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
-          <p>
-            Protótipo acadêmico em rede de testes ({activeChainMeta.name}) com ativos fictícios (EURt, USDt, GBPt). Controles técnicos on-chain não equivalem a certificação ou autorização regulatória.
-          </p>
-          <span className="font-mono text-slate-400 shrink-0">
-            Zero PII On-Chain · {demoWallets ? "9 Carteiras Sintéticas" : "Sem Deploy"} ·{" "}
+      {/* =================================================================== */}
+      {/* RODAPÉ INSTITUCIONAL DISCRETO                                       */}
+      {/* =================================================================== */}
+      <footer className="border-t border-subtle bg-surface/90 backdrop-blur-md py-6 mt-12">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-ink-secondary">
+          <div className="space-y-1">
+            <div className="font-serif text-sm font-semibold text-ink">
+              Vault Engineering · Regulated RWA Protocol
+            </div>
+            <p className="text-[11px] text-ink-secondary leading-relaxed">
+              Protótipo acadêmico em rede de testes ({activeChainMeta.name}) com
+              ativos fictícios (EURt, USDt, GBPt). Controles técnicos on-chain
+              não equivalem a certificação ou autorização regulatória.
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-ink-muted shrink-0">
+            Zero PII On-Chain ·{" "}
+            {demoWallets ? "9 Carteiras Sintéticas" : "Sem Deploy"} ·{" "}
             {contracts.eurt ? shortenAddress(contracts.eurt) : "—"}
           </span>
         </div>

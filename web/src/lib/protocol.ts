@@ -18,22 +18,22 @@ export const REGULATED_TOKENS: readonly RegulatedTokenMeta[] = [
     symbol: "EURt",
     name: "Euro Tokenizado Fictício",
     contractKey: "eurt",
-    accentBg: "bg-indigo-50",
-    accentText: "text-indigo-700",
+    accentBg: "bg-gold-soft",
+    accentText: "text-gold",
   },
   {
     symbol: "USDt",
     name: "Dólar Tokenizado Fictício",
     contractKey: "usdt",
-    accentBg: "bg-emerald-50",
-    accentText: "text-emerald-700",
+    accentBg: "bg-success-soft",
+    accentText: "text-success-text",
   },
   {
     symbol: "GBPt",
     name: "Libra Tokenizada Fictícia",
     contractKey: "gbpt",
-    accentBg: "bg-violet-50",
-    accentText: "text-violet-700",
+    accentBg: "bg-bronze-soft",
+    accentText: "text-bronze",
   },
 ] as const;
 

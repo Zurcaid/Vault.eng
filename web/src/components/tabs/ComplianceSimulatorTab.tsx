@@ -34,9 +34,18 @@ import {
 } from "./types";
 
 const IDENTITY_STATUS_META: Record<number, { label: string; cls: string }> = {
-  0: { label: "NONE (Não cadastrada)", cls: "bg-slate-200 text-slate-700" },
-  1: { label: "APPROVED", cls: "bg-emerald-100 text-emerald-800" },
-  2: { label: "REVOKED", cls: "bg-rose-100 text-rose-800" },
+  0: {
+    label: "NONE (Não cadastrada)",
+    cls: "bg-elevated text-ink-secondary border border-subtle",
+  },
+  1: {
+    label: "APPROVED",
+    cls: "bg-success-soft text-success-text border border-success-border",
+  },
+  2: {
+    label: "REVOKED",
+    cls: "bg-danger-soft text-danger-text border border-danger-border",
+  },
 };
 
 export function ComplianceSimulatorTab({
@@ -324,43 +333,43 @@ export function ComplianceSimulatorTab({
       )}
 
       {/* Cabeçalho Zero PII + Controles Globais */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
                 Painel de Compliance &amp; Identidades Técnicas (W1..W9)
-              </h3>
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+              </h2>
+              <span className="inline-flex items-center rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-success-text border border-success-border">
                 Zero PII On-Chain · LGPD
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Os apelidos <code className="font-mono">W1..W9</code> existem apenas na interface off-chain. Na blockchain, o{" "}
-              <code className="font-mono">IdentityRegistry</code> armazena somente endereço EVM, status técnico, código ISO numérico, carência e validade KYC.
+            <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
+              Os apelidos <code className="font-mono text-ink">W1..W9</code> existem apenas na interface off-chain. Na blockchain, o{" "}
+              <code className="font-mono text-ink">IdentityRegistry</code> armazena somente endereço EVM, status técnico, código ISO numérico, carência e validade KYC.
             </p>
           </div>
 
           <button
             type="button"
             onClick={() => simQuery.refetch()}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="vault-btn-secondary rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
           >
             {simQuery.isFetching ? "Sincronizando…" : "Atualizar Estados"}
           </button>
         </div>
 
         {/* Controles Globais: Pausa EURt e Jurisdição 999 */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-3 border-t border-subtle">
+          <div className="vault-card-elevated rounded-xl p-4 flex items-center justify-between gap-3">
             <div className="text-xs">
-              <div className="font-semibold text-slate-900">
+              <div className="font-semibold text-ink">
                 Pausa Emergencial do Ativo EURt
               </div>
-              <div className="text-slate-600 mt-0.5">
+              <div className="text-ink-secondary mt-0.5">
                 Estado atual:{" "}
                 <strong
-                  className={eurtPaused ? "text-rose-700" : "text-emerald-700"}
+                  className={eurtPaused ? "text-danger-text" : "text-success-text"}
                 >
                   {eurtPaused ? "PAUSADO (TOKEN_PAUSED)" : "ATIVO"}
                 </strong>
@@ -383,10 +392,8 @@ export function ComplianceSimulatorTab({
                   eurtPaused ? "EURt despausado!" : "EURt pausado!",
                 )
               }
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${
-                eurtPaused
-                  ? "bg-emerald-600 hover:bg-emerald-700"
-                  : "bg-rose-600 hover:bg-rose-700"
+              className={`rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
+                eurtPaused ? "vault-btn-success" : "vault-btn-danger"
               }`}
             >
               {busyKey === "togglePause"
@@ -397,16 +404,16 @@ export function ComplianceSimulatorTab({
             </button>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-3">
+          <div className="vault-card-elevated rounded-xl p-4 flex items-center justify-between gap-3">
             <div className="text-xs">
-              <div className="font-semibold text-slate-900">
+              <div className="font-semibold text-ink">
                 Política de Jurisdição Restrita (ISO 999)
               </div>
-              <div className="text-slate-600 mt-0.5">
+              <div className="text-ink-secondary mt-0.5">
                 Estado atual:{" "}
                 <strong
                   className={
-                    jur999Allowed ? "text-emerald-700" : "text-rose-700"
+                    jur999Allowed ? "text-success-text" : "text-danger-text"
                   }
                 >
                   {jur999Allowed ? "PERMITIDA" : "BLOQUEADA"}
@@ -437,10 +444,8 @@ export function ComplianceSimulatorTab({
                     : "Jurisdição 999 bloqueada!",
                 )
               }
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${
-                jur999Allowed
-                  ? "bg-rose-600 hover:bg-rose-700"
-                  : "bg-indigo-600 hover:bg-indigo-700"
+              className={`rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
+                jur999Allowed ? "vault-btn-danger" : "vault-btn-gold"
               }`}
             >
               {busyKey === "toggleJur999"
@@ -454,20 +459,20 @@ export function ComplianceSimulatorTab({
       </section>
 
       {/* Tabela Ao Vivo das 9 Carteiras Sintéticas */}
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+      <section className="vault-card rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+            <thead className="bg-elevated-soft border-b border-subtle text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
               <tr>
-                <th className="px-4 py-3">Carteira (Sintética)</th>
-                <th className="px-3 py-3">Status &amp; Elegibilidade</th>
-                <th className="px-3 py-3">Jurisdição / Carência</th>
-                <th className="px-3 py-3">Saldos (EURt · USDt · GBPt)</th>
-                <th className="px-3 py-3">Escrow</th>
-                <th className="px-4 py-3 text-right">Controles de Compliance</th>
+                <th className="px-4 py-3.5">Carteira (Sintética)</th>
+                <th className="px-3 py-3.5">Status &amp; Elegibilidade</th>
+                <th className="px-3 py-3.5">Jurisdição / Carência</th>
+                <th className="px-3 py-3.5">Saldos (EURt · USDt · GBPt)</th>
+                <th className="px-3 py-3.5">Escrow</th>
+                <th className="px-4 py-3.5 text-right">Controles de Compliance</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-subtle">
               {(simQuery.data?.rows ?? []).map((row) => {
                 const statusMeta =
                   IDENTITY_STATUS_META[row.status] ?? IDENTITY_STATUS_META[0];
@@ -481,99 +486,102 @@ export function ComplianceSimulatorTab({
                     : (row.meta?.defaultJurisdiction ?? 76);
 
                 return (
-                  <tr key={row.id} className="hover:bg-slate-50/70 align-top">
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900">{row.id}</div>
-                      <div className="font-mono text-[11px] text-slate-500">
+                  <tr
+                    key={row.id}
+                    className="hover:bg-elevated-soft/55 transition-colors align-top"
+                  >
+                    <td className="px-4 py-3.5">
+                      <div className="font-mono font-bold text-ink">{row.id}</div>
+                      <div className="font-mono text-[11px] text-ink-muted">
                         {shortenAddress(row.address)}
                       </div>
-                      <div className="text-[10px] text-slate-500 mt-0.5 max-w-[180px]">
+                      <div className="text-[10px] text-ink-secondary mt-0.5 max-w-[190px]">
                         {row.meta?.role}
                       </div>
                     </td>
 
-                    <td className="px-3 py-3 space-y-1">
+                    <td className="px-3 py-3.5 space-y-1.5">
                       <span
-                        className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}
+                        className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}
                       >
                         {statusMeta.label}
                       </span>
                       <div className="flex flex-wrap gap-1">
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold border ${
                             row.isEffectiveApproved
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : "bg-slate-100 text-slate-600"
+                              ? "bg-success-soft text-success-text border-success-border"
+                              : "bg-elevated text-ink-secondary border-subtle"
                           }`}
                         >
                           Efetiva: {row.isEffectiveApproved ? "Sim" : "Não"}
                         </span>
                         {row.isKycExpired && (
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                          <span className="rounded-md bg-warning-soft border border-warning-border px-1.5 py-0.5 text-[10px] font-semibold text-warning-text">
                             KYC Expirado
                           </span>
                         )}
                       </div>
                       {row.kycExpiresAt > 0n && (
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-[10px] text-ink-muted">
                           Validade: {formatTimestampPtBr(row.kycExpiresAt)}
                         </div>
                       )}
                     </td>
 
-                    <td className="px-3 py-3 space-y-1">
-                      <div className="font-medium text-slate-800">
+                    <td className="px-3 py-3.5 space-y-1">
+                      <div className="font-medium text-ink">
                         {formatJurisdictionLabel(row.jurisdiction)}
                       </div>
-                      <div className="text-[11px]">
+                      <div className="text-[11px] text-ink-secondary">
                         Carência:{" "}
                         {lockupRemaining > 0n ? (
-                          <span className="font-semibold text-amber-800">
+                          <span className="font-mono font-semibold text-warning-text">
                             {formatDurationPtBr(lockupRemaining)}
                           </span>
                         ) : (
-                          <span className="text-slate-500">Liberada</span>
+                          <span className="text-ink-muted">Liberada</span>
                         )}
                       </div>
                     </td>
 
-                    <td className="px-3 py-3 font-mono text-[11px] space-y-0.5">
+                    <td className="px-3 py-3.5 font-mono text-[11px] space-y-0.5">
                       <div>
-                        <span className="text-slate-500">EURt:</span>{" "}
-                        <strong className="text-slate-900">
+                        <span className="text-ink-muted">EURt:</span>{" "}
+                        <strong className="text-ink">
                           {formatTokenAmount(row.eurtBalance)}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">USDt:</span>{" "}
-                        <strong className="text-slate-900">
+                        <span className="text-ink-muted">USDt:</span>{" "}
+                        <strong className="text-ink">
                           {formatTokenAmount(row.usdtBalance)}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">GBPt:</span>{" "}
-                        <strong className="text-slate-900">
+                        <span className="text-ink-muted">GBPt:</span>{" "}
+                        <strong className="text-ink">
                           {formatTokenAmount(row.gbptBalance)}
                         </strong>
                       </div>
                     </td>
 
-                    <td className="px-3 py-3 font-mono text-[11px] space-y-0.5">
+                    <td className="px-3 py-3.5 font-mono text-[11px] space-y-0.5">
                       <div>
-                        <span className="text-slate-500">EURt:</span>{" "}
-                        <span className="text-indigo-800 font-semibold">
+                        <span className="text-ink-muted">EURt:</span>{" "}
+                        <span className="text-gold font-semibold">
                           {formatTokenAmount(row.escrowedEurt)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500">USDt:</span>{" "}
-                        <span className="text-indigo-800 font-semibold">
+                        <span className="text-ink-muted">USDt:</span>{" "}
+                        <span className="text-gold font-semibold">
                           {formatTokenAmount(row.escrowedUsdt)}
                         </span>
                       </div>
                     </td>
 
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3.5 text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         {row.status !== 2 && row.status !== 0 && (
                           <button
@@ -598,7 +606,7 @@ export function ComplianceSimulatorTab({
                                 `${row.id} revogada no IdentityRegistry!`,
                               )
                             }
-                            className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                            className="vault-btn-danger rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                           >
                             Revogar
                           </button>
@@ -635,7 +643,7 @@ export function ComplianceSimulatorTab({
                               `${row.id} aprovada/reabilitada (+365d KYC)!`,
                             )
                           }
-                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                          className="vault-btn-success rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                         >
                           Aprovar
                         </button>
@@ -667,7 +675,7 @@ export function ComplianceSimulatorTab({
                                   `KYC de ${row.id} renovado (+365d)!`,
                                 )
                               }
-                              className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+                              className="rounded-lg border border-gold-border bg-gold-soft px-2.5 py-1 text-[11px] font-semibold text-gold hover:border-active disabled:opacity-45 cursor-pointer"
                             >
                               +365d KYC
                             </button>
@@ -701,7 +709,7 @@ export function ComplianceSimulatorTab({
                                     : `Carência zerada em ${row.id}!`,
                                 );
                               }}
-                              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                              className="vault-btn-secondary rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                             >
                               {lockupRemaining > 0n
                                 ? "Zerar Carência"

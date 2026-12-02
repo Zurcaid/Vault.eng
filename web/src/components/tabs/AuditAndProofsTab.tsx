@@ -469,7 +469,7 @@ export function AuditAndProofsTab({
           timestamp: log.args.timestamp,
           category: "AUTOPAUSE",
           badge: `AutoPauseTriggered · ${sym}`,
-          badgeCls: "bg-rose-700 text-white",
+          badgeCls: "vault-btn-danger",
           title: `Pausa automática acionada em ${sym} (${reasonLabel})`,
           detail: `Oferta: ${formatTokenAmount(log.args.currentSupply)} ${sym} · Lastro: ${formatTokenAmount(log.args.attestedReserve)} ${sym} · Disparado por: ${fmtAddr(log.args.triggeredBy)}`,
         });
@@ -485,7 +485,7 @@ export function AuditAndProofsTab({
           timestamp: log.args.timestamp,
           category: "RESERVE",
           badge: `ReserveAttested · ${sym}`,
-          badgeCls: "bg-teal-100 text-teal-800",
+          badgeCls: "bg-bronze-soft text-bronze border border-bronze-border",
           title: `Atestação de lastro publicada para ${sym}: ${formatTokenAmount(log.args.attestedReserve)} ${sym}`,
           detail: `Validade até ${formatTimestampPtBr(log.args.validUntil)} · Hash: ${shortenHash(log.args.reportHash)} · Auditor: ${fmtAddr(log.args.auditor)}`,
         });
@@ -505,7 +505,7 @@ export function AuditAndProofsTab({
           timestamp: log.args.timestamp,
           category: "BLOCK",
           badge: `TransferAttemptBlocked · ${toHexMask(mask)}`,
-          badgeCls: "bg-rose-100 text-rose-800",
+          badgeCls: "bg-danger-soft text-danger-text border border-danger-border",
           title: `Tentativa bloqueada registrada: ${fmtAddr(log.args.from)} → ${fmtAddr(log.args.to)}`,
           detail: `Valor: ${formatTokenAmount(log.args.amount)} · Regras violadas: ${reasons || `Código #${log.args.primaryCode}`}`,
         });
@@ -520,7 +520,7 @@ export function AuditAndProofsTab({
           timestamp: log.args.timestamp,
           category: "SETTLEMENT",
           badge: `OfferSettled · DvP #${log.args.offerId.toString()}`,
-          badgeCls: "bg-emerald-100 text-emerald-800",
+          badgeCls: "bg-success-soft text-success-text border border-success-border",
           title: `Liquidação Atômica DvP: ${fmtAddr(log.args.seller)} ↔ ${fmtAddr(log.args.buyer)}`,
           detail: `${formatTokenAmount(log.args.baseAmount)} EURt por ${formatTokenAmount(log.args.grossPrice)} USDt (taxas: ${formatTokenAmount(log.args.sellerFee + log.args.buyerFee)} USDt)`,
         });
@@ -535,7 +535,7 @@ export function AuditAndProofsTab({
           timestamp: log.args.timestamp,
           category: "REVOCATION",
           badge: "IdentityRevoked",
-          badgeCls: "bg-rose-100 text-rose-800",
+          badgeCls: "bg-danger-soft text-danger-text border border-danger-border",
           title: `Carteira revogada: ${fmtAddr(log.args.wallet)}`,
           detail: `Motivo técnico: ${log.args.reason} · Por: ${fmtAddr(log.args.revokedBy)}`,
         });
@@ -550,7 +550,7 @@ export function AuditAndProofsTab({
           timestamp: log.args.timestamp,
           category: "IDENTITY",
           badge: "IdentityUpdated",
-          badgeCls: "bg-indigo-100 text-indigo-800",
+          badgeCls: "bg-gold-soft text-gold border border-gold-border",
           title: `Identidade técnica atualizada: ${fmtAddr(log.args.wallet)}`,
           detail: `Jurisdição: ${formatJurisdictionLabel(Number(log.args.jurisdiction))} · KYC até ${formatTimestampPtBr(log.args.kycExpiresAt)}`,
         });
@@ -565,7 +565,7 @@ export function AuditAndProofsTab({
           timestamp: log.args.timestamp,
           category: "UPGRADE",
           badge: `ComplianceEngineUpgraded v${log.args.version.toString()}`,
-          badgeCls: "bg-violet-100 text-violet-800",
+          badgeCls: "bg-bronze-soft text-bronze border border-bronze-border",
           title: `Motor de Compliance atualizado para v${log.args.version.toString()}`,
           detail: `Motivo: ${log.args.reason} · Novo motor: ${shortenAddress(log.args.newEngine)}`,
         });
@@ -866,8 +866,8 @@ export function AuditAndProofsTab({
     : { pctNumber: 0, label: "0,00%" };
 
   let healthBadgeText = "PRONTO (FASE 8)";
-  let healthBadgeCls = "bg-indigo-50 text-indigo-800";
-  let barFillCls = "bg-emerald-500";
+  let healthBadgeCls = "bg-gold-soft text-gold border border-gold-border";
+  let barFillCls = "bg-success";
   if (reserveConnected && reserve) {
     const validLabel =
       coverage.pctNumber > 100
@@ -876,26 +876,26 @@ export function AuditAndProofsTab({
 
     if (reserve.healthy && !reserve.tokenPaused) {
       healthBadgeText = validLabel;
-      healthBadgeCls = "bg-emerald-100 text-emerald-800";
-      barFillCls = "bg-emerald-500";
+      healthBadgeCls = "bg-success-soft text-success-text border border-success-border";
+      barFillCls = "bg-success";
     } else if (reserve.healthy && reserve.tokenPaused) {
       healthBadgeText = `${validLabel} · PAUSADO (AGUARDA UNPAUSE MANUAL)`;
-      healthBadgeCls = "bg-amber-100 text-amber-900";
-      barFillCls = "bg-emerald-500";
+      healthBadgeCls = "bg-warning-soft text-warning-text border border-warning-border";
+      barFillCls = "bg-success";
     } else if (reserve.reason === 1) {
       healthBadgeText = reserve.tokenPaused
         ? "DÉFICIT — TOKEN PAUSADO AUTOMATICAMENTE"
         : "DÉFICIT DETECTADO (AUTO-PAUSA INATIVA)";
-      healthBadgeCls = "bg-rose-600 text-white";
-      barFillCls = "bg-rose-500";
+      healthBadgeCls = "vault-btn-danger";
+      barFillCls = "bg-danger";
     } else if (reserve.reason === 2) {
       healthBadgeText = "ATESTAÇÃO EXPIRADA";
-      healthBadgeCls = "bg-amber-500 text-white";
-      barFillCls = "bg-amber-500";
+      healthBadgeCls = "vault-btn-warning";
+      barFillCls = "bg-warning";
     } else {
       healthBadgeText = "SEM ATESTAÇÃO PUBLICADA";
-      healthBadgeCls = "bg-slate-200 text-slate-800";
-      barFillCls = "bg-slate-400";
+      healthBadgeCls = "bg-elevated text-ink-secondary border border-subtle";
+      barFillCls = "bg-ink-muted";
     }
   }
 
@@ -909,52 +909,52 @@ export function AuditAndProofsTab({
       {/* ===================================================================== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Card de Governança e Contratos */}
-        <section className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        <section className="lg:col-span-6 vault-card rounded-2xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
                 Governança &amp; Contratos Verificados
-              </h3>
-              <p className="text-xs text-slate-500">
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
                 Parâmetros lidos ao vivo da rede · Bloco de deploy:{" "}
-                <span className="font-mono font-semibold text-slate-800">
+                <span className="font-mono font-semibold text-ink">
                   {deployedBlock !== null
                     ? `#${deployedBlock.toLocaleString("pt-BR")}`
                     : "—"}
                 </span>
               </p>
             </div>
-            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+            <span className="rounded-full bg-gold-soft border border-gold-border px-2.5 py-0.5 font-mono text-[11px] font-semibold text-gold">
               engineVersion: v{gov?.engineVersion?.toString() ?? "1"}
             </span>
           </div>
 
           {/* KPIs de Governança */}
-          <div className="grid grid-cols-3 gap-2.5 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="text-slate-500">Teto de Concentração</div>
-              <div className="mt-0.5 font-mono font-bold text-slate-900">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="vault-card-elevated rounded-xl p-3.5">
+              <div className="text-[11px] text-ink-secondary">Teto de Concentração</div>
+              <div className="mt-1 font-mono font-bold text-ink">
                 {formatBpsPercentPtBr(gov?.maxConcentrationBps ?? 2000)}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="text-slate-500">Taxas Mercado (V / C / P)</div>
-              <div className="mt-0.5 font-mono font-bold text-slate-900">
+            <div className="vault-card-elevated rounded-xl p-3.5">
+              <div className="text-[11px] text-ink-secondary">Taxas Mercado (V / C / P)</div>
+              <div className="mt-1 font-mono font-bold text-ink">
                 {gov
                   ? `${gov.feeConfig.sellerFeeBps} / ${gov.feeConfig.buyerFeeBps} / ${gov.feeConfig.primaryFeeBps} bps`
                   : "50 / 50 / 50 bps"}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="text-slate-500">Supply EURt</div>
-              <div className="mt-0.5 font-mono font-bold text-slate-900">
+            <div className="vault-card-elevated rounded-xl p-3.5">
+              <div className="text-[11px] text-ink-secondary">Supply EURt</div>
+              <div className="mt-1 font-mono font-bold text-ink">
                 {formatTokenAmount(gov?.eurtTotalSupply)} EURt
               </div>
             </div>
           </div>
 
           {/* Tabela de Endereços */}
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden text-xs">
+          <div className="divide-y divide-subtle rounded-xl border border-subtle overflow-hidden text-xs bg-elevated-soft/70">
             {contractEntries.map((item) => {
               const url = item.address
                 ? getExplorerAddressUrl(chainId, item.address)
@@ -962,27 +962,27 @@ export function AuditAndProofsTab({
               return (
                 <div
                   key={item.label}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-white"
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 hover:bg-surface-solid/60 transition-colors"
                 >
-                  <span className="font-semibold text-slate-800">
+                  <span className="font-semibold text-ink">
                     {item.label}
                   </span>
                   {item.address ? (
                     <div className="flex items-center gap-2 font-mono text-[11px]">
-                      <span className="text-slate-600">{item.address}</span>
+                      <span className="text-ink-secondary break-all">{item.address}</span>
                       {url && (
                         <a
                           href={url}
                           target="_blank"
                           rel="noreferrer"
-                          className="font-sans font-semibold text-indigo-700 hover:underline"
+                          className="font-sans font-semibold text-gold hover:text-gold-hover hover:underline shrink-0"
                         >
                           Explorador ↗
                         </a>
                       )}
                     </div>
                   ) : (
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] text-ink-muted">
                       Não acoplado (opcional)
                     </span>
                   )}
@@ -993,29 +993,29 @@ export function AuditAndProofsTab({
         </section>
 
         {/* Card Evoluído: Prova de Lastro (ReserveAttestation + Pausa Automática) */}
-        <section className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+        <section className="lg:col-span-6 vault-card rounded-2xl p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Prova de Lastro (<code className="font-mono text-xs">ReserveAttestation</code> + Pausa Automática)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Leitura ao vivo via <code className="font-mono">getReserveHealth()</code> e{" "}
-                <code className="font-mono">getLatestAttestation()</code>
+              <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
+                Prova de Lastro (<code className="font-mono text-sm">ReserveAttestation</code> + Pausa Automática)
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Leitura ao vivo via <code className="font-mono text-ink">getReserveHealth()</code> e{" "}
+                <code className="font-mono text-ink">getLatestAttestation()</code>
               </p>
             </div>
 
             {/* Seletor EURt / USDt / GBPt */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+            <div className="inline-flex rounded-lg border border-subtle bg-elevated-soft p-0.5 text-xs">
               {REGULATED_TOKENS.map((t) => (
                 <button
                   key={t.symbol}
                   type="button"
                   onClick={() => setSelectedToken(t.symbol)}
-                  className={`rounded-md px-2.5 py-1 font-semibold transition cursor-pointer ${
+                  className={`rounded-md px-2.5 py-1 font-mono font-semibold transition cursor-pointer ${
                     selectedToken === t.symbol
-                      ? "bg-slate-900 text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "vault-btn-gold shadow-xs"
+                      : "text-ink-secondary hover:text-ink"
                   }`}
                 >
                   {t.symbol}
@@ -1032,61 +1032,61 @@ export function AuditAndProofsTab({
               {healthBadgeText}
             </span>
             {reserveConnected && reserve && (
-              <span className="text-[11px] font-medium text-slate-600">
+              <span className="text-[11px] font-medium text-ink-secondary">
                 Auto-Pausa:{" "}
                 <strong
                   className={
-                    reserve.autoPauseEnabled ? "text-emerald-700" : "text-amber-700"
+                    reserve.autoPauseEnabled ? "text-success-text" : "text-warning-text"
                   }
                 >
                   {reserve.autoPauseEnabled ? "ATIVA" : "INATIVA"}
                 </strong>{" "}
-                · Relatório #{reserve.reportCount.toString()}
+                · Relatório <span className="font-mono">#{reserve.reportCount.toString()}</span>
               </span>
             )}
           </div>
 
           {!reserveConnected ? (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 text-xs text-indigo-950 space-y-2">
-              <p className="font-semibold">
+            <div className="rounded-xl border border-gold-border bg-gold-soft p-4 text-xs text-ink space-y-2">
+              <p className="font-semibold text-gold">
                 Pronto para acoplamento sem redeployment do núcleo (address(0))
               </p>
-              <p className="leading-relaxed text-indigo-900">
-                O contrato <code className="font-mono">RegulatedToken</code> já expõe o gancho{" "}
-                <code className="font-mono">setReserveAttestation(address, reason)</code> validado via ERC-165.
-                Implante <code className="font-mono">ReserveAttestation</code> via{" "}
-                <code className="font-mono">DeployProtocol.s.sol</code> para habilitar bloqueio preventivo de <code className="font-mono">mint</code> e pausa automática em déficit ou expiração.
+              <p className="leading-relaxed text-ink-secondary">
+                O contrato <code className="font-mono text-ink">RegulatedToken</code> já expõe o gancho{" "}
+                <code className="font-mono text-ink">setReserveAttestation(address, reason)</code> validado via ERC-165.
+                Implante <code className="font-mono text-ink">ReserveAttestation</code> via{" "}
+                <code className="font-mono text-ink">DeployProtocol.s.sol</code> para habilitar bloqueio preventivo de <code className="font-mono text-ink">mint</code> e pausa automática em déficit ou expiração.
               </p>
             </div>
           ) : reserve ? (
             <div className="space-y-4 text-xs">
               {/* Índice de Cobertura + Barra Comparativa Lastro vs. Oferta */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2.5">
+              <div className="vault-card-elevated rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-ink-secondary">
                       Índice de Cobertura ({selectedToken})
                     </div>
                     <div
-                      className={`text-xl font-mono font-bold ${
+                      className={`text-2xl font-mono font-bold mt-0.5 ${
                         coverage.pctNumber >= 100
-                          ? "text-emerald-700"
-                          : "text-rose-700"
+                          ? "text-success-text"
+                          : "text-danger-text"
                       }`}
                     >
                       {coverage.label}
                     </div>
                   </div>
-                  <div className="text-right font-mono text-[11px] text-slate-700">
+                  <div className="text-right font-mono text-[11px] text-ink-secondary space-y-0.5">
                     <div>
                       Lastro:{" "}
-                      <strong>
+                      <strong className="text-ink">
                         {formatTokenAmount(reserve.attestedReserve)} {selectedToken}
                       </strong>
                     </div>
                     <div>
                       Oferta Circulante:{" "}
-                      <strong>
+                      <strong className="text-ink">
                         {formatTokenAmount(reserve.currentSupply)} {selectedToken}
                       </strong>
                     </div>
@@ -1094,20 +1094,20 @@ export function AuditAndProofsTab({
                 </div>
 
                 {/* Barra comparativa (marca de 100% posicionada em 80% da barra -> escala 0..125%) */}
-                <div className="relative h-3 w-full overflow-hidden rounded-full bg-slate-200">
+                <div className="relative h-3 w-full overflow-hidden rounded-full bg-elevated border border-subtle">
                   <div
                     className={`h-full transition-all duration-300 ${barFillCls}`}
                     style={{ width: `${barWidthPct}%` }}
                   />
                   <div
                     title="Limiar mínimo 100% (paridade 1:1)"
-                    className="absolute top-0 bottom-0 w-0.5 bg-slate-900/75"
+                    className="absolute top-0 bottom-0 w-0.5 bg-ink/75"
                     style={{ left: "80%" }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                <div className="flex items-center justify-between text-[10px] text-ink-muted font-mono">
                   <span>0%</span>
-                  <span className="font-semibold text-slate-700">
+                  <span className="font-semibold text-ink-secondary">
                     100% (Lastro 1:1)
                   </span>
                   <span>125%</span>
@@ -1115,24 +1115,24 @@ export function AuditAndProofsTab({
               </div>
 
               {/* Metadados da Última Atestação (Zero PII) */}
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-200">
-                  <dt className="text-[11px] text-slate-500">
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="vault-card-elevated rounded-xl p-3">
+                  <dt className="text-[11px] text-ink-secondary">
                     Validade (America/Sao_Paulo)
                   </dt>
-                  <dd className="font-mono font-semibold text-slate-900 mt-0.5">
+                  <dd className="font-mono font-semibold text-ink mt-1">
                     {reserve.validUntil > 0n
                       ? formatTimestampPtBr(reserve.validUntil)
                       : "—"}
                   </dd>
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-200">
-                  <dt className="text-[11px] text-slate-500">
+                <div className="vault-card-elevated rounded-xl p-3">
+                  <dt className="text-[11px] text-ink-secondary">
                     Estado do Token ({selectedToken})
                   </dt>
                   <dd
-                    className={`font-semibold mt-0.5 ${
-                      reserve.tokenPaused ? "text-rose-700" : "text-emerald-700"
+                    className={`font-semibold mt-1 ${
+                      reserve.tokenPaused ? "text-danger-text" : "text-success-text"
                     }`}
                   >
                     {reserve.tokenPaused
@@ -1140,22 +1140,22 @@ export function AuditAndProofsTab({
                       : "ATIVO (operações normais)"}
                   </dd>
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-200 sm:col-span-2">
+                <div className="vault-card-elevated rounded-xl p-3 sm:col-span-2">
                   <div className="flex items-center justify-between gap-2">
-                    <dt className="text-[11px] text-slate-500">
+                    <dt className="text-[11px] text-ink-secondary">
                       Hash do Relatório Técnico (Zero PII) · Auditor
                     </dt>
                     <button
                       type="button"
                       onClick={() => handleCopyReportHash(reserve.reportHash)}
-                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      className="vault-btn-secondary rounded-md px-2.5 py-0.5 text-[10px] font-semibold cursor-pointer"
                     >
                       {copiedHash ? "Copiado ✓" : "Copiar hash"}
                     </button>
                   </div>
                   <dd
                     title={reserve.reportHash}
-                    className="font-mono text-[11px] text-slate-800 mt-1 break-all"
+                    className="font-mono text-[11px] text-ink mt-1 break-all"
                   >
                     {shortenHash(reserve.reportHash)} · Auditor:{" "}
                     {shortenAddress(reserve.auditor)}
@@ -1164,12 +1164,12 @@ export function AuditAndProofsTab({
               </dl>
 
               {/* Controles Interativos de Demonstração (Fase 8) */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+              <div className="vault-card-elevated rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold text-ink">
                     Controles de Prova de Lastro &amp; Watchdog
                   </span>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-ink-muted">
                     {isSandboxReady
                       ? `Sandbox ativo (Atestação: ADMIN · Watchdog: ${sandboxPersona})`
                       : isWalletReady
@@ -1180,19 +1180,19 @@ export function AuditAndProofsTab({
 
                 {/* Destaque para Recuperação Institucional Manual quando pausado + saudável */}
                 {reserve.tokenPaused && reserve.healthy && (
-                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2">
-                    <p className="text-emerald-950 font-semibold">
+                  <div className="rounded-xl border border-success-border bg-success-soft p-3.5 space-y-2.5">
+                    <p className="text-ink font-semibold">
                       Lastro restabelecido! Retomada exige governança manual (Privilégio Mínimo).
                     </p>
-                    <p className="text-emerald-900 leading-relaxed">
-                      O contrato <code className="font-mono">ReserveAttestation</code> jamais chama{" "}
-                      <code className="font-mono">unpause()</code> automaticamente. Confirme a retomada manual abaixo para liberar novamente transferências e o mercado secundário.
+                    <p className="text-ink-secondary leading-relaxed">
+                      O contrato <code className="font-mono text-ink">ReserveAttestation</code> jamais chama{" "}
+                      <code className="font-mono text-ink">unpause()</code> automaticamente. Confirme a retomada manual abaixo para liberar novamente transferências e o mercado secundário.
                     </p>
                     <button
                       type="button"
                       disabled={!canManualUnpause || busyKey !== null}
                       onClick={handleManualUnpause}
-                      className="w-full rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                      className="vault-btn-success w-full rounded-lg px-3.5 py-2 text-xs font-bold disabled:opacity-45 cursor-pointer"
                     >
                       {busyKey === "manual-unpause"
                         ? "Despausando token…"
@@ -1201,12 +1201,12 @@ export function AuditAndProofsTab({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     disabled={!canPublishAttestation || busyKey !== null}
                     onClick={() => handlePublishPreset("DEFICIT_95")}
-                    className="rounded-lg border border-rose-300 bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-45 cursor-pointer"
+                    className="vault-btn-danger rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "attest-DEFICIT_95"
                       ? "Publicando déficit…"
@@ -1217,7 +1217,7 @@ export function AuditAndProofsTab({
                     type="button"
                     disabled={!canPublishAttestation || busyKey !== null}
                     onClick={() => handlePublishPreset("HEALTHY_100")}
-                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-45 cursor-pointer"
+                    className="rounded-lg border border-success-border bg-success-soft px-3 py-2 text-xs font-semibold text-success-text hover:opacity-85 disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "attest-HEALTHY_100"
                       ? "Reatestando 100%…"
@@ -1228,7 +1228,7 @@ export function AuditAndProofsTab({
                     type="button"
                     disabled={!canPublishAttestation || busyKey !== null}
                     onClick={() => handlePublishPreset("HEALTHY_120")}
-                    className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-45 cursor-pointer"
+                    className="rounded-lg border border-gold-border bg-gold-soft px-3 py-2 text-xs font-semibold text-gold hover:border-active disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "attest-HEALTHY_120"
                       ? "Reatestando 120%…"
@@ -1239,7 +1239,7 @@ export function AuditAndProofsTab({
                     type="button"
                     disabled={!canRunWatchdog || busyKey !== null}
                     onClick={handleWatchdog}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-45 cursor-pointer"
+                    className="vault-btn-secondary rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "watchdog"
                       ? "Executando watchdog…"
@@ -1247,11 +1247,11 @@ export function AuditAndProofsTab({
                   </button>
                 </div>
 
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  <strong>Ciclo seguro:</strong> Simular déficit pausa{" "}
-                  <code className="font-mono">{selectedToken}</code> imediatamente na EVM. Reatestar em 100% ou 120% restaura o índice mas{" "}
-                  <strong>não despausa</strong> até a confirmação humana de{" "}
-                  <code className="font-mono">GOVERNANCE_ROLE</code>. O Watchdog é{" "}
+                <p className="text-[11px] text-ink-secondary leading-relaxed">
+                  <strong className="text-ink">Ciclo seguro:</strong> Simular déficit pausa{" "}
+                  <code className="font-mono text-ink">{selectedToken}</code> imediatamente na EVM. Reatestar em 100% ou 120% restaura o índice mas{" "}
+                  <strong className="text-ink">não despausa</strong> até a confirmação humana de{" "}
+                  <code className="font-mono text-ink">GOVERNANCE_ROLE</code>. O Watchdog é{" "}
                   <em>permissionless</em> (qualquer persona ou carteira pode acioná-lo).
                 </p>
               </div>
@@ -1265,9 +1265,9 @@ export function AuditAndProofsTab({
               )}
             </div>
           ) : (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-secondary">
               Carregando saúde do lastro em{" "}
-              <code className="font-mono">{reserveAddr}</code>…
+              <code className="font-mono text-ink">{reserveAddr}</code>…
             </p>
           )}
         </section>
@@ -1276,57 +1276,57 @@ export function AuditAndProofsTab({
       {/* ===================================================================== */}
       {/* 2. PROVAS ON-CHAIN OFICIAIS (proofs & blockedProofs)                  */}
       {/* ===================================================================== */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">
+          <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
             Provas On-Chain Oficiais Sincronizadas
-          </h3>
-          <p className="text-xs text-slate-500">
-            Evidências criptográficas de operações aprovadas, trilha auditável M1, liquidação DvP e transações revertidas on-chain (<code className="font-mono">status = 0</code>).
+          </h2>
+          <p className="text-xs text-ink-secondary mt-0.5">
+            Evidências criptográficas de operações aprovadas, trilha auditável M1, liquidação DvP e transações revertidas on-chain (<code className="font-mono text-ink">status = 0</code>).
           </p>
         </div>
 
         {!deployment.proofs && !deployment.blockedProofs ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-xs text-slate-600">
+          <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-5 text-xs text-ink-secondary">
             Nenhuma prova oficial sincronizada para esta rede ainda. Execute{" "}
-            <code className="font-mono">GenerateProofs.s.sol</code>,{" "}
-            <code className="font-mono">scripts/broadcast-blocked-proof.sh</code> e{" "}
-            <code className="font-mono">npm run sync:deployments</code>.
+            <code className="font-mono text-ink">GenerateProofs.s.sol</code>,{" "}
+            <code className="font-mono text-ink">scripts/broadcast-blocked-proof.sh</code> e{" "}
+            <code className="font-mono text-ink">npm run sync:deployments</code>.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             {/* Provas de Execução (P2P, M1, DvP) */}
             {deployment.proofs && (
               <>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-emerald-950">
+                <div className="rounded-xl border border-success-border bg-success-soft p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-ink">
                       Prova 1 · Transferência P2P Aprovada
                     </span>
-                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                    <span className="vault-btn-success rounded-full px-2.5 py-0.5 text-[10px] font-bold">
                       SUCCESS
                     </span>
                   </div>
-                  <p className="text-slate-700">
-                    <span className="font-mono font-semibold">
+                  <p className="text-ink-secondary leading-relaxed">
+                    <span className="font-mono font-semibold text-ink">
                       {formatTokenAmount(BigInt(deployment.proofs.proof1P2P.amount))} EURt
                     </span>{" "}
                     enviados de W1 para W2 com compliance 100% válido.
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-amber-950">
+                <div className="rounded-xl border border-warning-border bg-warning-soft p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-ink">
                       Prova 2 · Auditoria Multi-Falha M1
                     </span>
-                    <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white font-mono">
+                    <span className="vault-btn-warning rounded-full px-2.5 py-0.5 text-[10px] font-bold font-mono">
                       {deployment.proofs.proof2AuditM1.failureMaskHex}
                     </span>
                   </div>
-                  <p className="text-slate-700">
-                    Evento <code className="font-mono">TransferAttemptBlocked</code> gravado para W6 → W8 (500 EURt): Carência + Concentração (máx.{" "}
-                    <span className="font-mono font-semibold">
+                  <p className="text-ink-secondary leading-relaxed">
+                    Evento <code className="font-mono text-ink">TransferAttemptBlocked</code> gravado para W6 → W8 (500 EURt): Carência + Concentração (máx.{" "}
+                    <span className="font-mono font-semibold text-ink">
                       {formatTokenAmount(
                         BigInt(deployment.proofs.proof2AuditM1.maxAllowedAmount),
                       )}{" "}
@@ -1336,38 +1336,38 @@ export function AuditAndProofsTab({
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-1.5 md:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-indigo-950">
+                <div className="rounded-xl border border-gold-border bg-gold-soft p-4 space-y-2 md:col-span-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-ink">
                       Prova 3 · Liquidação Atômica DvP (Oferta #{deployment.proofs.proof3DvP.offerId} / Bid #{deployment.proofs.proof3DvP.bidId})
                     </span>
-                    <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                    <span className="vault-btn-gold rounded-full px-2.5 py-0.5 text-[10px] font-bold">
                       SETTLED DvP
                     </span>
                   </div>
-                  <p className="text-slate-700">
-                    <strong>
+                  <p className="text-ink-secondary leading-relaxed">
+                    <strong className="font-mono text-ink">
                       {formatTokenAmount(
                         BigInt(deployment.proofs.proof3DvP.baseAmountEurt),
                       )}{" "}
                       EURt
                     </strong>{" "}
                     liquidados por{" "}
-                    <strong>
+                    <strong className="font-mono text-ink">
                       {formatTokenAmount(
                         BigInt(deployment.proofs.proof3DvP.grossPriceUsdt),
                       )}{" "}
                       USDt
                     </strong>{" "}
                     brutos · Líquido vendedor:{" "}
-                    <span className="font-mono font-semibold">
+                    <span className="font-mono font-semibold text-ink">
                       {formatTokenAmount(
                         BigInt(deployment.proofs.proof3DvP.sellerNetUsdt),
                       )}{" "}
                       USDt
                     </span>{" "}
                     · Receita plataforma:{" "}
-                    <span className="font-mono font-semibold">
+                    <span className="font-mono font-semibold text-ink">
                       {formatTokenAmount(
                         BigInt(deployment.proofs.proof3DvP.platformFeeUsdt),
                       )}{" "}
@@ -1396,29 +1396,29 @@ export function AuditAndProofsTab({
                 return (
                   <div
                     key={title}
-                    className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 space-y-1.5"
+                    className="rounded-xl border border-danger-border bg-danger-soft p-4 space-y-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-rose-950">{title}</span>
-                      <span className="rounded-full bg-rose-700 px-2 py-0.5 text-[10px] font-bold text-white font-mono">
+                      <span className="font-bold text-ink">{title}</span>
+                      <span className="vault-btn-danger rounded-full px-2.5 py-0.5 text-[10px] font-bold font-mono">
                         REVERTED (status = {item.status})
                       </span>
                     </div>
-                    <p className="text-rose-900">
+                    <p className="text-ink-secondary leading-relaxed">
                       Erro validado:{" "}
-                      <code className="font-mono font-semibold">
+                      <code className="font-mono font-semibold text-danger-text">
                         {item.expectedError}
                       </code>{" "}
                       {item.errorSelector && (
-                        <span className="font-mono text-[11px] text-rose-700">
+                        <span className="font-mono text-[11px] text-ink-muted">
                           ({item.errorSelector})
                         </span>
                       )}{" "}
-                      · Bloco #{item.blockNumber.toLocaleString("pt-BR")} · Gas{" "}
-                      {item.gasUsed.toLocaleString("pt-BR")}
+                      · Bloco <span className="font-mono">#{item.blockNumber.toLocaleString("pt-BR")}</span> · Gas{" "}
+                      <span className="font-mono">{item.gasUsed.toLocaleString("pt-BR")}</span>
                     </p>
                     <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] pt-1">
-                      <span className="text-slate-700">
+                      <span className="text-ink">
                         Tx: {shortenHash(item.txHash)}
                       </span>
                       {url && (
@@ -1426,7 +1426,7 @@ export function AuditAndProofsTab({
                           href={url}
                           target="_blank"
                           rel="noreferrer"
-                          className="font-sans font-semibold text-rose-800 underline"
+                          className="font-sans font-semibold text-danger-text underline hover:opacity-80"
                         >
                           Ver revert no explorador ↗
                         </a>
@@ -1442,25 +1442,25 @@ export function AuditAndProofsTab({
       {/* ===================================================================== */}
       {/* 3. FEED DE EVENTOS ON-CHAIN (fetchLogsPaginated — 2 lotes AUD7-05)    */}
       {/* ===================================================================== */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
               Trilha Auditável de Eventos On-Chain
-            </h3>
-            <p className="text-xs text-slate-500">
-              Leitura paginada segura via <code className="font-mono">eth_getLogs</code> em janelas de 5.000 blocos (incluindo{" "}
-              <code className="font-mono">ReserveAttested</code> e{" "}
-              <code className="font-mono">AutoPauseTriggered</code>)
+            </h2>
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Leitura paginada segura via <code className="font-mono text-ink">eth_getLogs</code> em janelas de 5.000 blocos (incluindo{" "}
+              <code className="font-mono text-ink">ReserveAttested</code> e{" "}
+              <code className="font-mono text-ink">AutoPauseTriggered</code>)
               {eventsQuery.data && (
                 <>
                   {" "}
                   (blocos{" "}
-                  <span className="font-mono">
+                  <span className="font-mono text-ink">
                     #{eventsQuery.data.scannedFromBlock.toLocaleString("pt-BR")}
                   </span>{" "}
                   →{" "}
-                  <span className="font-mono">
+                  <span className="font-mono text-ink">
                     #{eventsQuery.data.scannedToBlock.toLocaleString("pt-BR")}
                   </span>
                   )
@@ -1472,63 +1472,63 @@ export function AuditAndProofsTab({
           <button
             type="button"
             onClick={() => eventsQuery.refetch()}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="vault-btn-secondary rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
           >
             {eventsQuery.isFetching ? "Lendo logs…" : "Recarregar Feed"}
           </button>
         </div>
 
         {eventsQuery.data?.warning && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+          <div className="rounded-xl border border-warning-border bg-warning-soft px-3.5 py-2.5 text-xs text-warning-text">
             {eventsQuery.data.warning}
           </div>
         )}
 
         {eventsQuery.isLoading ? (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+          <div className="vault-card-elevated rounded-xl p-6 text-center text-xs text-ink-secondary">
             Consultando eventos recentes em janelas paginadas…
           </div>
         ) : !eventsQuery.data || eventsQuery.data.items.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-6 text-center text-xs text-ink-secondary">
             Nenhum evento encontrado na janela consultada. Execute uma transferência, auditoria, atestação de lastro ou alteração de compliance para visualizar a trilha em tempo real.
           </div>
         ) : (
-          <ol className="space-y-2.5">
+          <ol className="space-y-3">
             {eventsQuery.data.items.map((ev) => {
               const url = getExplorerTxUrl(chainId, ev.txHash);
               return (
                 <li
                   key={ev.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-xs space-y-1"
+                  className="vault-card-elevated rounded-xl p-4 text-xs space-y-1.5 hover:border-strong transition-colors"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${ev.badgeCls}`}
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${ev.badgeCls}`}
                       >
                         {ev.badge}
                       </span>
-                      <strong className="text-slate-900">{ev.title}</strong>
+                      <strong className="text-ink">{ev.title}</strong>
                     </div>
-                    <div className="flex items-center gap-2 font-mono text-[11px] text-slate-500">
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted">
                       <span>Bloco #{ev.blockNumber.toLocaleString("pt-BR")}</span>
                       <span>·</span>
                       <span>{formatTimestampPtBr(ev.timestamp)}</span>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-ink-secondary">
                     <span>{ev.detail}</span>
                     {url ? (
                       <a
                         href={url}
                         target="_blank"
                         rel="noreferrer"
-                        className="font-mono text-[11px] font-semibold text-indigo-700 hover:underline shrink-0"
+                        className="font-mono text-[11px] font-semibold text-gold hover:text-gold-hover hover:underline shrink-0"
                       >
                         {shortenHash(ev.txHash)} ↗
                       </a>
                     ) : (
-                      <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                      <span className="font-mono text-[11px] text-ink-muted shrink-0">
                         {shortenHash(ev.txHash)}
                       </span>
                     )}

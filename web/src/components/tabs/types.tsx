@@ -39,20 +39,22 @@ export function EmptyDeploymentNotice({
 }) {
   const meta = CHAIN_METADATA[chainId];
   return (
-    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-6 text-sm text-amber-950 space-y-2">
-      <div className="flex items-center gap-2">
-        <span className="inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
-        <h3 className="font-semibold">
-          {moduleName}: aguardando publicação dos contratos em {meta.name} (Chain ID {meta.id})
+    <div className="vault-card rounded-2xl border-warning-border bg-warning-soft p-6 text-sm text-warning-text space-y-2.5">
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex h-2.5 w-2.5 rounded-full bg-warning shrink-0" />
+        <h3 className="font-serif text-lg font-semibold text-ink">
+          {moduleName}: aguardando publicação dos contratos em {meta.name}{" "}
+          (Chain ID {meta.id})
         </h3>
       </div>
-      <p className="text-xs text-amber-900 leading-relaxed">
+      <p className="text-xs text-ink-secondary leading-relaxed">
         Nenhum endereço oficial está sincronizado em{" "}
-        <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">
+        <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-ink border border-subtle">
           web/src/config/deployments.generated.ts
         </code>{" "}
-        para esta rede. Troque para uma rede com deploy ativo no seletor acima ou execute os scripts de deploy +{" "}
-        <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">
+        para esta rede. Troque para uma rede com deploy ativo no seletor acima
+        ou execute os scripts de deploy +{" "}
+        <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-ink border border-subtle">
           npm run sync:deployments
         </code>
         .
@@ -71,17 +73,17 @@ export function ActionFeedbackCard({
   onDismiss?: () => void;
 }) {
   const styles = {
-    success: "border-emerald-200 bg-emerald-50/80 text-emerald-950",
-    reverted: "border-rose-300 bg-rose-50 text-rose-950",
-    error: "border-amber-300 bg-amber-50 text-amber-950",
-    info: "border-indigo-200 bg-indigo-50 text-indigo-950",
+    success: "border-success-border bg-success-soft text-success-text",
+    reverted: "border-danger-border bg-danger-soft text-danger-text",
+    error: "border-warning-border bg-warning-soft text-warning-text",
+    info: "border-gold-border bg-gold-soft text-gold",
   }[feedback.kind];
 
   const badgeStyles = {
-    success: "bg-emerald-600 text-white",
-    reverted: "bg-rose-700 text-white",
-    error: "bg-amber-600 text-white",
-    info: "bg-indigo-600 text-white",
+    success: "vault-btn-success",
+    reverted: "vault-btn-danger",
+    error: "vault-btn-warning",
+    info: "vault-btn-gold",
   }[feedback.kind];
 
   const badgeLabel = {
@@ -96,55 +98,63 @@ export function ActionFeedbackCard({
     (feedback.txHash ? getExplorerTxUrl(chainId, feedback.txHash) : null);
 
   return (
-    <div className={`rounded-2xl border p-4 text-xs space-y-2.5 ${styles}`}>
+    <div
+      className={`rounded-2xl border p-4 sm:p-5 text-xs space-y-3 backdrop-blur-md ${styles}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide ${badgeStyles}`}
+            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wider ${badgeStyles}`}
           >
             {badgeLabel}
           </span>
-          <strong className="text-sm font-semibold">{feedback.title}</strong>
+          <strong className="text-sm font-semibold text-ink">
+            {feedback.title}
+          </strong>
         </div>
         {onDismiss && (
           <button
             type="button"
             onClick={onDismiss}
-            className="text-[11px] font-medium underline opacity-75 hover:opacity-100 cursor-pointer"
+            className="text-[11px] font-semibold underline opacity-80 hover:opacity-100 cursor-pointer"
           >
             Fechar
           </button>
         )}
       </div>
 
-      <p className="leading-relaxed">{feedback.message}</p>
+      <p className="leading-relaxed text-ink-secondary">{feedback.message}</p>
 
       {feedback.decodedError && (
-        <div className="rounded-xl border border-current/15 bg-white/80 p-3 text-slate-900 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="font-semibold text-rose-900">
+        <div className="rounded-xl border border-subtle bg-surface-solid/90 p-3.5 text-ink space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-danger-text">
               {feedback.decodedError.titlePtBr}
             </span>
-            <span className="font-mono text-[11px] text-slate-600">
-              {feedback.errorName ?? feedback.decodedError.customErrorName ?? feedback.decodedError.id}
+            <span className="font-mono text-[11px] text-ink-muted">
+              {feedback.errorName ??
+                feedback.decodedError.customErrorName ??
+                feedback.decodedError.id}
             </span>
           </div>
-          <p className="text-slate-700">{feedback.decodedError.messagePtBr}</p>
-          <p className="font-medium text-slate-900">
+          <p className="text-ink-secondary leading-relaxed">
+            {feedback.decodedError.messagePtBr}
+          </p>
+          <p className="font-medium text-ink">
             Ação sugerida: {feedback.decodedError.actionPtBr}
           </p>
         </div>
       )}
 
       {(feedback.txHash || feedback.approvalTxHash) && (
-        <div className="flex flex-wrap items-center gap-3 pt-1 font-mono text-[11px]">
+        <div className="flex flex-wrap items-center gap-2.5 pt-1 font-mono text-[11px]">
           {feedback.approvalTxHash && (
-            <span className="rounded bg-white/70 px-2 py-0.5 border border-current/15">
+            <span className="rounded-md bg-surface-solid/80 px-2 py-0.5 border border-subtle text-ink">
               Approve: {shortenHash(feedback.approvalTxHash)}
             </span>
           )}
           {feedback.txHash && (
-            <span className="rounded bg-white/70 px-2 py-0.5 border border-current/15">
+            <span className="rounded-md bg-surface-solid/80 px-2 py-0.5 border border-subtle text-ink">
               Tx: {shortenHash(feedback.txHash)}
             </span>
           )}
@@ -153,7 +163,7 @@ export function ActionFeedbackCard({
               href={resolvedExplorerUrl}
               target="_blank"
               rel="noreferrer"
-              className="font-sans font-semibold underline hover:opacity-80"
+              className="font-sans font-semibold text-gold hover:text-gold-hover underline underline-offset-2"
             >
               Ver transação no explorador ↗
             </a>

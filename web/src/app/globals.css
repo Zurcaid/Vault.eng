@@ -1,12 +1,363 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   Vault Engineering — Design System Tokens
+   Light Mode: Classic Ivory & Warm Heritage
+   Dark Mode:  Obsidian & Espresso Vault
+   ========================================================================== */
+
 :root {
   color-scheme: light;
+
+  /* Surfaces (60% neutral parchment / 30% elevated layers) */
+  --bg-canvas: #F6F1E7;
+  --bg-surface: rgba(253, 250, 245, 0.88);
+  --bg-surface-solid: #FDFAF5;
+  --bg-elevated: #EDE4D5;
+  --bg-elevated-soft: rgba(237, 228, 213, 0.62);
+  --bg-input: rgba(255, 253, 249, 0.94);
+  --bg-header: rgba(246, 241, 231, 0.86);
+  --bg-subbar: rgba(237, 228, 213, 0.72);
+  --bg-banner: #231A13;
+  --text-banner: #F3ECE1;
+  --text-banner-muted: #CBBBA6;
+
+  /* Hairline Borders */
+  --border-subtle: rgba(110, 82, 52, 0.18);
+  --border-strong: rgba(110, 82, 52, 0.30);
+  --border-active: #9E763B;
+
+  /* Typography */
+  --text-primary: #231A13;
+  --text-secondary: #645344;
+  --text-muted: #7F6B59;
+
+  /* Metallic Accents (10% institutional gold & bronze — WCAG AA on Ivory) */
+  --accent-gold: #9A7228;
+  --accent-gold-hover: #7E5B1E;
+  --accent-gold-soft: rgba(154, 114, 40, 0.12);
+  --accent-gold-border: rgba(154, 114, 40, 0.36);
+  --accent-bronze: #7C5836;
+  --accent-bronze-soft: rgba(124, 88, 54, 0.12);
+  --accent-bronze-border: rgba(124, 88, 54, 0.30);
+
+  /* Primary Button Contrast Pair */
+  --btn-primary-bg: #231A13;
+  --btn-primary-bg-hover: #36281D;
+  --btn-primary-text: #F6F1E7;
+  --btn-gold-bg: #8E6721;
+  --btn-gold-bg-hover: #755318;
+  --btn-gold-text: #FDFAF5;
+
+  /* Semantic States (Muted Institutional — No Neon) */
+  --status-success: #1F6E4A;
+  --status-success-hover: #175739;
+  --status-success-soft: rgba(31, 110, 74, 0.09);
+  --status-success-border: rgba(31, 110, 74, 0.30);
+  --status-success-text: #165538;
+
+  --status-warning: #9A5B13;
+  --status-warning-hover: #7E480D;
+  --status-warning-soft: rgba(154, 91, 19, 0.10);
+  --status-warning-border: rgba(154, 91, 19, 0.30);
+  --status-warning-text: #7A460B;
+
+  --status-danger: #8F2430;
+  --status-danger-hover: #741B25;
+  --status-danger-soft: rgba(143, 36, 48, 0.09);
+  --status-danger-border: rgba(143, 36, 48, 0.30);
+  --status-danger-text: #741B25;
+
+  /* Warm Subtle Shadows */
+  --shadow-card: 0 1px 2px rgba(35, 26, 19, 0.04), 0 8px 24px -12px rgba(35, 26, 19, 0.08);
+  --shadow-elevated: 0 4px 16px -6px rgba(35, 26, 19, 0.12);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Surfaces (Obsidian & Espresso Vault) */
+  --bg-canvas: #141210;
+  --bg-surface: rgba(29, 25, 22, 0.86);
+  --bg-surface-solid: #1D1916;
+  --bg-elevated: #27211C;
+  --bg-elevated-soft: rgba(39, 33, 28, 0.72);
+  --bg-input: rgba(20, 18, 16, 0.78);
+  --bg-header: rgba(20, 18, 16, 0.84);
+  --bg-subbar: rgba(29, 25, 22, 0.78);
+  --bg-banner: #0E0C0A;
+  --text-banner: #F3ECE1;
+  --text-banner-muted: #B5A695;
+
+  /* Hairline Borders */
+  --border-subtle: rgba(212, 175, 99, 0.16);
+  --border-strong: rgba(212, 175, 99, 0.28);
+  --border-active: rgba(212, 175, 99, 0.48);
+
+  /* Typography */
+  --text-primary: #F3ECE1;
+  --text-secondary: #B5A695;
+  --text-muted: #8E7F6F;
+
+  /* Metallic Accents */
+  --accent-gold: #D4AF63;
+  --accent-gold-hover: #E2C17A;
+  --accent-gold-soft: rgba(212, 175, 99, 0.14);
+  --accent-gold-border: rgba(212, 175, 99, 0.36);
+  --accent-bronze: #A67C52;
+  --accent-bronze-soft: rgba(166, 124, 82, 0.18);
+  --accent-bronze-border: rgba(166, 124, 82, 0.36);
+
+  /* Primary Button Contrast Pair */
+  --btn-primary-bg: #D4AF63;
+  --btn-primary-bg-hover: #E2C17A;
+  --btn-primary-text: #141210;
+  --btn-gold-bg: #D4AF63;
+  --btn-gold-bg-hover: #E2C17A;
+  --btn-gold-text: #141210;
+
+  /* Semantic States (Harmonized Institutional Dark) */
+  --status-success: #4BB584;
+  --status-success-hover: #5CC695;
+  --status-success-soft: rgba(75, 181, 132, 0.12);
+  --status-success-border: rgba(75, 181, 132, 0.32);
+  --status-success-text: #86DCB3;
+
+  --status-warning: #E0A44B;
+  --status-warning-hover: #EBB562;
+  --status-warning-soft: rgba(224, 164, 75, 0.13);
+  --status-warning-border: rgba(224, 164, 75, 0.34);
+  --status-warning-text: #F2C98A;
+
+  --status-danger: #D96B75;
+  --status-danger-hover: #E3818A;
+  --status-danger-soft: rgba(217, 107, 117, 0.13);
+  --status-danger-border: rgba(217, 107, 117, 0.34);
+  --status-danger-text: #F0A3AA;
+
+  /* Warm Subtle Shadows */
+  --shadow-card: 0 1px 0 rgba(212, 175, 99, 0.05) inset, 0 12px 30px -16px rgba(0, 0, 0, 0.55);
+  --shadow-elevated: 0 8px 24px -10px rgba(0, 0, 0, 0.65);
+}
+
+@theme inline {
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-cormorant), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-solid: var(--bg-surface-solid);
+  --color-elevated: var(--bg-elevated);
+  --color-elevated-soft: var(--bg-elevated-soft);
+  --color-input: var(--bg-input);
+
+  --color-subtle: var(--border-subtle);
+  --color-strong: var(--border-strong);
+  --color-active: var(--border-active);
+
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-gold: var(--accent-gold);
+  --color-gold-hover: var(--accent-gold-hover);
+  --color-gold-soft: var(--accent-gold-soft);
+  --color-gold-border: var(--accent-gold-border);
+  --color-bronze: var(--accent-bronze);
+  --color-bronze-soft: var(--accent-bronze-soft);
+  --color-bronze-border: var(--accent-bronze-border);
+
+  --color-success: var(--status-success);
+  --color-success-soft: var(--status-success-soft);
+  --color-success-border: var(--status-success-border);
+  --color-success-text: var(--status-success-text);
+
+  --color-warning: var(--status-warning);
+  --color-warning-soft: var(--status-warning-soft);
+  --color-warning-border: var(--status-warning-border);
+  --color-warning-text: var(--status-warning-text);
+
+  --color-danger: var(--status-danger);
+  --color-danger-soft: var(--status-danger-soft);
+  --color-danger-border: var(--status-danger-border);
+  --color-danger-text: var(--status-danger-text);
+}
+
+/* Base Styling */
+html {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  scroll-behavior: smooth;
 }
 
 body {
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-  background-color: #f8fafc;
-  color: #0f172a;
+  font-family: var(--font-sans);
+  background-color: transparent;
+  color: var(--text-primary);
+  min-height: 100vh;
+  transition: color 200ms ease-out;
+}
+
+/* Tabular figures enforced on all financial & on-chain mono data */
+.font-mono,
+code {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible gold focus rings */
+:where(button, a, input, select, textarea, [role="switch"]):focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+/* Institutional Component Primitives */
+.vault-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: border-color 200ms ease-out, background-color 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+.vault-card-elevated {
+  background-color: var(--bg-elevated-soft);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 180ms ease-out, background-color 180ms ease-out;
+}
+
+.vault-input,
+.vault-select {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  transition: border-color 180ms ease-out, box-shadow 180ms ease-out, background-color 180ms ease-out;
+}
+
+.vault-input::placeholder {
+  color: var(--text-muted);
+}
+
+.vault-input:focus,
+.vault-select:focus {
+  border-color: var(--border-active);
+  box-shadow: 0 0 0 3px var(--accent-gold-soft);
+  outline: none;
+}
+
+.vault-select option {
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+}
+
+.vault-btn-primary {
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border: 1px solid var(--accent-gold-border);
+  transition: background-color 180ms ease-out, border-color 180ms ease-out, transform 150ms ease-out, opacity 150ms ease-out;
+}
+
+.vault-btn-primary:hover:not(:disabled) {
+  background-color: var(--btn-primary-bg-hover);
+  border-color: var(--accent-gold);
+}
+
+.vault-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.vault-btn-gold {
+  background-color: var(--btn-gold-bg);
+  color: var(--btn-gold-text);
+  border: 1px solid var(--accent-gold-border);
+  transition: background-color 180ms ease-out, border-color 180ms ease-out, transform 150ms ease-out, opacity 150ms ease-out;
+}
+
+.vault-btn-gold:hover:not(:disabled) {
+  background-color: var(--btn-gold-bg-hover);
+}
+
+.vault-btn-gold:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.vault-btn-secondary {
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  transition: background-color 180ms ease-out, border-color 180ms ease-out, color 180ms ease-out;
+}
+
+.vault-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-active);
+}
+
+.vault-btn-success {
+  background-color: var(--status-success);
+  color: #FDFAF5;
+  border: 1px solid transparent;
+  transition: background-color 180ms ease-out, opacity 150ms ease-out;
+}
+
+.dark .vault-btn-success {
+  color: #0E1A14;
+}
+
+.vault-btn-success:hover:not(:disabled) {
+  background-color: var(--status-success-hover);
+}
+
+.vault-btn-danger {
+  background-color: var(--status-danger);
+  color: #FDFAF5;
+  border: 1px solid transparent;
+  transition: background-color 180ms ease-out, opacity 150ms ease-out;
+}
+
+.dark .vault-btn-danger {
+  color: #1A0B0D;
+}
+
+.vault-btn-danger:hover:not(:disabled) {
+  background-color: var(--status-danger-hover);
+}
+
+.vault-btn-warning {
+  background-color: var(--status-warning);
+  color: #FDFAF5;
+  border: 1px solid transparent;
+  transition: background-color 180ms ease-out, opacity 150ms ease-out;
+}
+
+.dark .vault-btn-warning {
+  color: #1A1207;
+}
+
+.vault-btn-warning:hover:not(:disabled) {
+  background-color: var(--status-warning-hover);
+}
+
+/* Custom gold range slider */
+input[type="range"].vault-range {
+  accent-color: var(--accent-gold);
+}
+
+/* Subtle institutional scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-bronze);
 }

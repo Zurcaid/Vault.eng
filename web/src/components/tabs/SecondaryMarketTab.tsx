@@ -44,18 +44,45 @@ import {
 } from "./types";
 
 const OFFER_STATUS_LABELS: Record<number, { label: string; cls: string }> = {
-  0: { label: "ABERTA", cls: "bg-emerald-100 text-emerald-800" },
-  1: { label: "LIQUIDADA (DvP)", cls: "bg-indigo-100 text-indigo-800" },
-  2: { label: "CANCELADA", cls: "bg-slate-200 text-slate-700" },
-  3: { label: "EXPIRADA", cls: "bg-amber-100 text-amber-800" },
+  0: {
+    label: "ABERTA",
+    cls: "bg-success-soft text-success-text border border-success-border",
+  },
+  1: {
+    label: "LIQUIDADA (DvP)",
+    cls: "bg-gold-soft text-gold border border-gold-border",
+  },
+  2: {
+    label: "CANCELADA",
+    cls: "bg-elevated text-ink-secondary border border-subtle",
+  },
+  3: {
+    label: "EXPIRADA",
+    cls: "bg-warning-soft text-warning-text border border-warning-border",
+  },
 };
 
 const BID_STATUS_LABELS: Record<number, { label: string; cls: string }> = {
-  0: { label: "ABERTA", cls: "bg-emerald-100 text-emerald-800" },
-  1: { label: "ACEITA (DvP)", cls: "bg-indigo-100 text-indigo-800" },
-  2: { label: "CANCELADA", cls: "bg-slate-200 text-slate-700" },
-  3: { label: "REJEITADA", cls: "bg-rose-100 text-rose-800" },
-  4: { label: "EXPIRADA", cls: "bg-amber-100 text-amber-800" },
+  0: {
+    label: "ABERTA",
+    cls: "bg-success-soft text-success-text border border-success-border",
+  },
+  1: {
+    label: "ACEITA (DvP)",
+    cls: "bg-gold-soft text-gold border border-gold-border",
+  },
+  2: {
+    label: "CANCELADA",
+    cls: "bg-elevated text-ink-secondary border border-subtle",
+  },
+  3: {
+    label: "REJEITADA",
+    cls: "bg-danger-soft text-danger-text border border-danger-border",
+  },
+  4: {
+    label: "EXPIRADA",
+    cls: "bg-warning-soft text-warning-text border border-warning-border",
+  },
 };
 
 interface OnChainOffer {
@@ -880,29 +907,29 @@ export function SecondaryMarketTab({
       {/* ===================================================================== */}
       {/* 1. PAINEL ECONÔMICO INTERATIVO (CORREDOR GANHA-GANHA)                 */}
       {/* ===================================================================== */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
+      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
               Simulador do Corredor Ganha-Ganha &amp; Alerta de Proteção ao Vendedor
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            </h2>
+            <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
               Cálculo determinístico com 6 casas decimais (espelho 1:1 do{" "}
-              <code className="font-mono">SecondaryMarket.evaluateProposalEconomics</code>).
+              <code className="font-mono text-ink">SecondaryMarket.evaluateProposalEconomics</code>).
               Taxas ativas: vendedor{" "}
-              <strong>{formatBpsPercentPtBr(feeConfig.sellerFeeBps)}</strong> · comprador{" "}
-              <strong>{formatBpsPercentPtBr(feeConfig.buyerFeeBps)}</strong> · primário{" "}
-              <strong>{formatBpsPercentPtBr(feeConfig.primaryFeeBps)}</strong>.
+              <strong className="text-ink">{formatBpsPercentPtBr(feeConfig.sellerFeeBps)}</strong> · comprador{" "}
+              <strong className="text-ink">{formatBpsPercentPtBr(feeConfig.buyerFeeBps)}</strong> · primário{" "}
+              <strong className="text-ink">{formatBpsPercentPtBr(feeConfig.primaryFeeBps)}</strong>.
             </p>
           </div>
           {interactiveEconomics && (
             <span
-              className={`rounded-full px-3 py-1 text-xs font-bold ${
+              className={`rounded-full px-3 py-1 text-[11px] font-bold tracking-wide ${
                 interactiveEconomics.priceBand === PriceBand.CORREDOR_GANHA_GANHA
-                  ? "bg-emerald-600 text-white"
+                  ? "vault-btn-success"
                   : interactiveEconomics.priceBand === PriceBand.ABAIXO_DO_PISO
-                    ? "bg-rose-600 text-white"
-                    : "bg-amber-500 text-white"
+                    ? "vault-btn-danger"
+                    : "vault-btn-warning"
               }`}
             >
               {interactiveEconomics.priceBand}
@@ -911,46 +938,46 @@ export function SecondaryMarketTab({
         </div>
 
         {/* Inputs + Slider de Dias Restantes */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
               Lote (EURt)
             </label>
             <input
               type="text"
               value={simBaseAmount}
               onChange={(e) => setSimBaseAmount(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold text-slate-900"
+              className="vault-input w-full rounded-xl px-3.5 py-2.5 font-mono font-semibold"
             />
           </div>
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
               Cotação de Tela (USDt/EURt)
             </label>
             <input
               type="text"
               value={simRefPrice}
               onChange={(e) => setSimRefPrice(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold text-slate-900"
+              className="vault-input w-full rounded-xl px-3.5 py-2.5 font-mono font-semibold"
             />
           </div>
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
               Proposta Bruta (USDt)
             </label>
             <input
               type="text"
               value={simProposedGross}
               onChange={(e) => setSimProposedGross(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold text-slate-900"
+              className="vault-input w-full rounded-xl px-3.5 py-2.5 font-mono font-semibold"
             />
           </div>
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="font-semibold text-slate-700">
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary">
                 Dias até Vencimento
               </label>
-              <span className="font-mono font-bold text-indigo-700">
+              <span className="font-mono font-bold text-gold">
                 {remainingDays}d (Dia {currentDay})
               </span>
             </div>
@@ -961,14 +988,14 @@ export function SecondaryMarketTab({
               step={1}
               value={remainingDays}
               onChange={(e) => setRemainingDays(Number(e.target.value))}
-              className="w-full accent-indigo-600 cursor-pointer"
+              className="vault-range w-full cursor-pointer mt-1"
             />
-            <div className="flex justify-between text-[10px] text-slate-500 font-mono">
+            <div className="flex justify-between text-[10px] text-ink-muted font-mono mt-1">
               <span>0d (Dia 180 · 0%)</span>
               <button
                 type="button"
                 onClick={() => setRemainingDays(15)}
-                className="underline text-amber-700 cursor-pointer"
+                className="underline text-warning-text hover:opacity-80 cursor-pointer"
               >
                 Dia 165 (fecha)
               </button>
@@ -981,61 +1008,61 @@ export function SecondaryMarketTab({
           <div className="space-y-4">
             {/* Alerta Dinâmico das 3 Faixas */}
             <div
-              className={`rounded-xl border p-3.5 text-xs ${
+              className={`rounded-xl border p-4 text-xs ${
                 interactiveEconomics.alertSeverity === "success"
-                  ? "border-emerald-200 bg-emerald-50/80 text-emerald-950"
+                  ? "border-success-border bg-success-soft text-success-text"
                   : interactiveEconomics.alertSeverity === "danger"
-                    ? "border-rose-300 bg-rose-50 text-rose-950"
-                    : "border-amber-300 bg-amber-50 text-amber-950"
+                    ? "border-danger-border bg-danger-soft text-danger-text"
+                    : "border-warning-border bg-warning-soft text-warning-text"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="text-xs font-bold">
+                <strong className="text-xs font-bold text-ink">
                   {interactiveEconomics.alertTitlePtBr}
                 </strong>
                 <span className="font-mono text-[11px]">
                   Penalidade de saída antecipada:{" "}
-                  <strong>
+                  <strong className="text-ink">
                     {formatBpsPercentPtBr(interactiveEconomics.earlyExitPenaltyBps)}
                   </strong>{" "}
                   · Corredor:{" "}
-                  <strong>
+                  <strong className="text-ink">
                     {interactiveEconomics.corridorOpen ? "ABERTO" : "FECHADO (Dia ≥ 165)"}
                   </strong>
                 </span>
               </div>
-              <p className="mt-1 leading-relaxed">
+              <p className="mt-1.5 leading-relaxed text-ink-secondary">
                 {interactiveEconomics.alertMessagePtBr}
               </p>
             </div>
 
             {/* Barra Visual do Corredor */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
-              <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-600 font-mono">
+            <div className="vault-card-elevated rounded-xl p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary font-mono">
                 <span>
                   P_min (Piso Vendedor):{" "}
-                  <strong className="text-slate-900">
+                  <strong className="text-ink">
                     {formatTokenAmount(interactiveEconomics.sellerFloorPrice)} USDt
                   </strong>
                 </span>
                 <span>
                   Proposta:{" "}
-                  <strong className="text-indigo-700">
+                  <strong className="text-gold">
                     {formatTokenAmount(parseTokenAmount(simProposedGross))} USDt
                   </strong>
                 </span>
                 <span>
                   P_max (Teto Comprador):{" "}
-                  <strong className="text-slate-900">
+                  <strong className="text-ink">
                     {formatTokenAmount(interactiveEconomics.buyerCeilingPrice)} USDt
                   </strong>
                 </span>
               </div>
 
-              <div className="relative h-5 rounded-full bg-slate-200 overflow-hidden">
+              <div className="relative h-4 rounded-full bg-elevated border border-subtle overflow-hidden">
                 {interactiveEconomics.corridorOpen && (
                   <div
-                    className="absolute top-0 bottom-0 bg-emerald-400/75"
+                    className="absolute top-0 bottom-0 bg-success/45"
                     style={{
                       left: `${corridorBarMetrics.floorPct}%`,
                       width: `${Math.max(
@@ -1048,19 +1075,19 @@ export function SecondaryMarketTab({
                 )}
                 {/* Marcador P_min */}
                 <div
-                  className="absolute top-0 bottom-0 w-0.5 bg-rose-700"
+                  className="absolute top-0 bottom-0 w-0.5 bg-danger"
                   style={{ left: `${corridorBarMetrics.floorPct}%` }}
                   title="Piso do Vendedor (P_min)"
                 />
                 {/* Marcador P_max */}
                 <div
-                  className="absolute top-0 bottom-0 w-0.5 bg-amber-700"
+                  className="absolute top-0 bottom-0 w-0.5 bg-warning"
                   style={{ left: `${corridorBarMetrics.ceilPct}%` }}
                   title="Teto do Comprador (P_max)"
                 />
                 {/* Marcador Proposta */}
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full bg-indigo-700 ring-2 ring-white shadow"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full bg-gold ring-2 ring-surface-solid shadow-xs"
                   style={{ left: `${corridorBarMetrics.proposedPct}%` }}
                   title="Posição da Proposta"
                 />
@@ -1068,62 +1095,62 @@ export function SecondaryMarketTab({
             </div>
 
             {/* Tabela de Conta Aberta (6 casas decimais) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="text-slate-500">Valor de Referência (V_ref)</div>
-                <div className="mt-0.5 font-mono font-semibold text-slate-900">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="vault-card-elevated rounded-xl p-3.5">
+                <div className="text-[11px] text-ink-secondary">Valor de Referência (V_ref)</div>
+                <div className="mt-1 font-mono font-semibold text-ink">
                   {formatTokenAmount(interactiveEconomics.referenceValue)} USDt
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="text-slate-500">Resgate Direto Líquido</div>
-                <div className="mt-0.5 font-mono font-semibold text-slate-900">
+              <div className="vault-card-elevated rounded-xl p-3.5">
+                <div className="text-[11px] text-ink-secondary">Resgate Direto Líquido</div>
+                <div className="mt-1 font-mono font-semibold text-ink">
                   {formatTokenAmount(interactiveEconomics.directRedemptionNet)} USDt
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="text-slate-500">Custo Mercado Primário</div>
-                <div className="mt-0.5 font-mono font-semibold text-slate-900">
+              <div className="vault-card-elevated rounded-xl p-3.5">
+                <div className="text-[11px] text-ink-secondary">Custo Mercado Primário</div>
+                <div className="mt-1 font-mono font-semibold text-ink">
                   {formatTokenAmount(interactiveEconomics.primaryTotalCost)} USDt
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="text-slate-500">Receita Plataforma (1,00%)</div>
-                <div className="mt-0.5 font-mono font-semibold text-slate-900">
+              <div className="vault-card-elevated rounded-xl p-3.5">
+                <div className="text-[11px] text-ink-secondary">Receita Plataforma (1,00%)</div>
+                <div className="mt-1 font-mono font-semibold text-ink">
                   {formatTokenAmount(interactiveEconomics.platformTotalFee)} USDt
                 </div>
               </div>
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
-                <div className="text-emerald-900">Líquido Vendedor (pós 0,50%)</div>
-                <div className="mt-0.5 font-mono font-semibold text-emerald-950">
+              <div className="rounded-xl border border-success-border bg-success-soft p-3.5">
+                <div className="text-[11px] text-success-text">Líquido Vendedor (pós 0,50%)</div>
+                <div className="mt-1 font-mono font-semibold text-ink">
                   {formatTokenAmount(interactiveEconomics.sellerNetProceeds)} USDt
                 </div>
               </div>
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
-                <div className="text-emerald-900">Ganho Vendedor vs. Resgate</div>
+              <div className="rounded-xl border border-success-border bg-success-soft p-3.5">
+                <div className="text-[11px] text-success-text">Ganho Vendedor vs. Resgate</div>
                 <div
-                  className={`mt-0.5 font-mono font-semibold ${
+                  className={`mt-1 font-mono font-semibold ${
                     interactiveEconomics.sellerGainVsDirect >= 0n
-                      ? "text-emerald-800"
-                      : "text-rose-700"
+                      ? "text-success-text"
+                      : "text-danger-text"
                   }`}
                 >
                   {formatSignedTokenAmount(interactiveEconomics.sellerGainVsDirect)} USDt
                 </div>
               </div>
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
-                <div className="text-indigo-900">Total Comprador (escrow)</div>
-                <div className="mt-0.5 font-mono font-semibold text-indigo-950">
+              <div className="rounded-xl border border-gold-border bg-gold-soft p-3.5">
+                <div className="text-[11px] text-gold">Total Comprador (escrow)</div>
+                <div className="mt-1 font-mono font-semibold text-ink">
                   {formatTokenAmount(interactiveEconomics.buyerTotalOutlay)} USDt
                 </div>
               </div>
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
-                <div className="text-indigo-900">Economia Comprador vs. Primário</div>
+              <div className="rounded-xl border border-gold-border bg-gold-soft p-3.5">
+                <div className="text-[11px] text-gold">Economia Comprador vs. Primário</div>
                 <div
-                  className={`mt-0.5 font-mono font-semibold ${
+                  className={`mt-1 font-mono font-semibold ${
                     interactiveEconomics.buyerGainVsPrimary >= 0n
-                      ? "text-emerald-800"
-                      : "text-amber-700"
+                      ? "text-success-text"
+                      : "text-warning-text"
                   }`}
                 >
                   {formatSignedTokenAmount(interactiveEconomics.buyerGainVsPrimary)} USDt
@@ -1139,19 +1166,19 @@ export function SecondaryMarketTab({
       {/* ===================================================================== */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Criar Oferta */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
+        <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
                 Criar Oferta de Venda (EURt → USDt)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Executa <code className="font-mono">approve</code> +{" "}
-                <code className="font-mono">createOffer</code> bloqueando EURt em escrow.
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Executa <code className="font-mono text-ink">approve</code> +{" "}
+                <code className="font-mono text-ink">createOffer</code> bloqueando EURt em escrow.
               </p>
             </div>
             {executionMode === "sandbox" && (
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+              <span className="rounded-full bg-gold-soft border border-gold-border px-2.5 py-0.5 text-[11px] font-semibold text-gold">
                 Assinante: {sandboxPersona}
               </span>
             )}
@@ -1159,30 +1186,30 @@ export function SecondaryMarketTab({
 
           <div className="grid grid-cols-3 gap-3 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
                 Qtd. (EURt)
               </label>
               <input
                 type="text"
                 value={offerAmountInput}
                 onChange={(e) => setOfferAmountInput(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold"
+                className="vault-input w-full rounded-xl px-3 py-2.5 font-mono font-semibold"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
                 Mínimo (USDt)
               </label>
               <input
                 type="text"
                 value={offerMinPriceInput}
                 onChange={(e) => setOfferMinPriceInput(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold"
+                className="vault-input w-full rounded-xl px-3 py-2.5 font-mono font-semibold"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Validade (horas)
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
+                Validade (h)
               </label>
               <input
                 type="number"
@@ -1190,7 +1217,7 @@ export function SecondaryMarketTab({
                 max={720}
                 value={offerDurationHours}
                 onChange={(e) => setOfferDurationHours(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold"
+                className="vault-input w-full rounded-xl px-3 py-2.5 font-mono font-semibold"
               />
             </div>
           </div>
@@ -1199,7 +1226,7 @@ export function SecondaryMarketTab({
             type="button"
             disabled={!canWrite || busyKey !== null}
             onClick={handleCreateOffer}
-            className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
+            className="vault-btn-primary w-full rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-45 cursor-pointer"
           >
             {busyKey === "createOffer"
               ? "Aprovando e criando oferta…"
@@ -1208,24 +1235,24 @@ export function SecondaryMarketTab({
         </section>
 
         {/* Enviar Proposta */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
+        <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
                 Enviar Proposta de Compra (Bid)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Bloqueia <code className="font-mono">grossPrice + 0,50%</code> em USDt no escrow.
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Bloqueia <code className="font-mono text-ink">grossPrice + 0,50%</code> em USDt no escrow.
               </p>
             </div>
             {formBidEconomics && (
               <span
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
                   formBidEconomics.priceBand === PriceBand.CORREDOR_GANHA_GANHA
-                    ? "bg-emerald-100 text-emerald-800"
+                    ? "bg-success-soft text-success-text border-success-border"
                     : formBidEconomics.priceBand === PriceBand.ABAIXO_DO_PISO
-                      ? "bg-rose-100 text-rose-800"
-                      : "bg-amber-100 text-amber-800"
+                      ? "bg-danger-soft text-danger-text border-danger-border"
+                      : "bg-warning-soft text-warning-text border-warning-border"
                 }`}
               >
                 {formBidEconomics.priceBand}
@@ -1235,13 +1262,13 @@ export function SecondaryMarketTab({
 
           <div className="grid grid-cols-3 gap-3 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
                 Oferta Aberta
               </label>
               <select
                 value={selectedBidOffer?.offerId.toString() ?? ""}
                 onChange={(e) => setBidOfferIdInput(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-mono font-semibold"
+                className="vault-select w-full rounded-xl px-2.5 py-2.5 font-mono font-semibold"
               >
                 {openOffers.length === 0 ? (
                   <option value="">Nenhuma aberta</option>
@@ -1255,19 +1282,19 @@ export function SecondaryMarketTab({
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Proposta Bruta (USDt)
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
+                Bruta (USDt)
               </label>
               <input
                 type="text"
                 value={bidGrossInput}
                 onChange={(e) => setBidGrossInput(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold"
+                className="vault-input w-full rounded-xl px-3 py-2.5 font-mono font-semibold"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Validade (horas)
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary mb-1.5">
+                Validade (h)
               </label>
               <input
                 type="number"
@@ -1275,16 +1302,16 @@ export function SecondaryMarketTab({
                 max={720}
                 value={bidDurationHours}
                 onChange={(e) => setBidDurationHours(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-semibold"
+                className="vault-input w-full rounded-xl px-3 py-2.5 font-mono font-semibold"
               />
             </div>
           </div>
 
           {formBidEconomics && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] flex flex-wrap justify-between gap-2">
+            <div className="vault-card-elevated rounded-xl px-3.5 py-2.5 text-[11px] text-ink-secondary flex flex-wrap justify-between gap-2">
               <span>
                 Total em escrow:{" "}
-                <strong className="font-mono text-slate-900">
+                <strong className="font-mono text-ink">
                   {formatTokenAmount(formBidEconomics.buyerTotalOutlay)}{" "}
                   {selectedBidOffer ? tokenSymbolOf(selectedBidOffer.quoteToken) : "USDt"}
                 </strong>{" "}
@@ -1292,7 +1319,7 @@ export function SecondaryMarketTab({
               </span>
               <span>
                 Líquido p/ vendedor:{" "}
-                <strong className="font-mono text-slate-900">
+                <strong className="font-mono text-ink">
                   {formatTokenAmount(formBidEconomics.sellerNetProceeds)}{" "}
                   {selectedBidOffer ? tokenSymbolOf(selectedBidOffer.quoteToken) : "USDt"}
                 </strong>
@@ -1301,16 +1328,16 @@ export function SecondaryMarketTab({
           )}
 
           {formBidEconomics?.priceBand === PriceBand.ABAIXO_DO_PISO && (
-            <label className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] text-rose-900 cursor-pointer">
+            <label className="flex items-start gap-2.5 rounded-xl border border-danger-border bg-danger-soft p-3 text-[11px] text-danger-text cursor-pointer">
               <input
                 type="checkbox"
                 checked={confirmBelowFloorBid}
                 onChange={(e) => setConfirmBelowFloorBid(e.target.checked)}
-                className="mt-0.5 accent-rose-600"
+                className="mt-0.5 accent-danger"
               />
               <span>
-                <strong>Alerta de Proteção ao Vendedor:</strong> esta proposta está abaixo do piso{" "}
-                <span className="font-mono font-semibold">
+                <strong className="text-ink">Alerta de Proteção ao Vendedor:</strong> esta proposta está abaixo do piso{" "}
+                <span className="font-mono font-semibold text-ink">
                   {formatTokenAmount(formBidEconomics.sellerFloorPrice)}{" "}
                   {selectedBidOffer ? tokenSymbolOf(selectedBidOffer.quoteToken) : "USDt"}
                 </span>
@@ -1323,7 +1350,7 @@ export function SecondaryMarketTab({
             type="button"
             disabled={!canWrite || !selectedBidOffer || busyKey !== null}
             onClick={handleSubmitBid}
-            className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors cursor-pointer"
+            className="vault-btn-gold w-full rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-45 cursor-pointer"
           >
             {busyKey === "submitBid"
               ? "Aprovando USDt e enviando proposta…"
@@ -1335,33 +1362,33 @@ export function SecondaryMarketTab({
       {/* ===================================================================== */}
       {/* 3. LIVRO DE OFERTAS ABERTAS + PROPOSTAS + PRÉ-VOO BILATERAL           */}
       {/* ===================================================================== */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
               Livro de Ofertas Abertas ({openOffers.length})
-            </h3>
-            <p className="text-xs text-slate-500">
-              Leitura direta de estado on-chain via <code className="font-mono">multicall</code> (sem depender de <code className="font-mono">eth_getLogs</code>), com revalidação bilateral automática e Alerta de Proteção ao Vendedor antes do aceite DvP.
+            </h2>
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Leitura direta de estado on-chain via <code className="font-mono text-ink">multicall</code> (sem depender de <code className="font-mono text-ink">eth_getLogs</code>), com revalidação bilateral automática e Alerta de Proteção ao Vendedor antes do aceite DvP.
             </p>
           </div>
           <button
             type="button"
             onClick={() => marketQuery.refetch()}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="vault-btn-secondary rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
           >
             {marketQuery.isFetching ? "Atualizando…" : "Atualizar Livro"}
           </button>
         </div>
 
         {(marketQuery.data?.offersTruncated || marketQuery.data?.bidsTruncated) && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+          <div className="rounded-xl border border-warning-border bg-warning-soft px-3.5 py-2.5 text-xs text-warning-text">
             Exibindo os primeiros 200 registros de ofertas/propostas (limite de paginação por leitura direta).
           </div>
         )}
 
         {openOffers.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-6 text-center text-xs text-ink-secondary">
             Nenhuma oferta aberta no momento. Crie uma oferta acima para demonstrar o fluxo DvP.
           </div>
         ) : (
@@ -1388,33 +1415,33 @@ export function SecondaryMarketTab({
               return (
                 <div
                   key={offer.offerId.toString()}
-                  className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
+                  className="vault-card-elevated rounded-2xl p-4 sm:p-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-sm font-bold text-slate-900">
+                        <span className="font-mono text-sm font-bold text-ink">
                           Oferta #{offer.offerId.toString()}
                         </span>
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <span className="rounded-full bg-success-soft border border-success-border px-2.5 py-0.5 text-[10px] font-bold text-success-text">
                           {isOfferExpiredByTime ? "PRAZO VENCIDO" : "ABERTA"}
                         </span>
-                        <span className="text-xs font-semibold text-indigo-800">
+                        <span className="font-mono text-xs font-bold text-gold">
                           {formatTokenAmount(offer.baseAmount)}{" "}
                           {tokenSymbolOf(offer.baseToken)}
                         </span>
-                        <span className="text-xs text-slate-500">
+                        <span className="font-mono text-xs text-ink-secondary">
                           (mín. {formatTokenAmount(offer.minPrice)}{" "}
                           {tokenSymbolOf(offer.quoteToken)})
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-2">
+                      <div className="text-[11px] text-ink-secondary flex flex-wrap items-center gap-2">
                         <span>
                           Vendedor:{" "}
-                          <strong className="text-slate-900">
+                          <strong className="text-ink">
                             {sellerDisplay.tag ?? sellerDisplay.short}
                           </strong>{" "}
-                          <span className="font-mono text-slate-500">
+                          <span className="font-mono text-ink-muted">
                             ({sellerDisplay.short})
                           </span>
                         </span>
@@ -1430,7 +1457,7 @@ export function SecondaryMarketTab({
                           <button
                             type="button"
                             onClick={() => onSelectSandboxPersona(sellerPersona)}
-                            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                            className="rounded-lg border border-gold-border bg-gold-soft px-2.5 py-1 text-[11px] font-semibold text-gold hover:border-active cursor-pointer"
                           >
                             Usar {sellerPersona}
                           </button>
@@ -1454,7 +1481,7 @@ export function SecondaryMarketTab({
                             sellerPersona,
                           )
                         }
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                        className="vault-btn-secondary rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                       >
                         Cancelar Oferta
                       </button>
@@ -1469,7 +1496,7 @@ export function SecondaryMarketTab({
                               sellerPersona,
                             )
                           }
-                          className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                          className="vault-btn-warning rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                         >
                           Expirar Oferta
                         </button>
@@ -1478,12 +1505,12 @@ export function SecondaryMarketTab({
                   </div>
 
                   {/* Propostas Vinculadas */}
-                  <div className="space-y-2 pt-2 border-t border-slate-200">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <div className="space-y-2.5 pt-3 border-t border-subtle">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
                       Propostas Vinculadas ({linkedBids.length})
                     </div>
                     {linkedBids.length === 0 ? (
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-ink-secondary">
                         Nenhuma proposta recebida ainda para esta oferta.
                       </p>
                     ) : (
@@ -1531,11 +1558,11 @@ export function SecondaryMarketTab({
                         return (
                           <div
                             key={bidKey}
-                            className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs space-y-2.5"
+                            className="rounded-xl border border-subtle bg-surface-solid/90 p-4 text-xs space-y-3"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono font-bold text-slate-900">
+                                <span className="font-mono font-bold text-ink">
                                   Proposta #{bidKey}
                                 </span>
                                 <span
@@ -1545,14 +1572,14 @@ export function SecondaryMarketTab({
                                 </span>
                                 {bidEconomics && (
                                   <span
-                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
                                       bidEconomics.priceBand ===
                                       PriceBand.CORREDOR_GANHA_GANHA
-                                        ? "bg-emerald-100 text-emerald-800"
+                                        ? "bg-success-soft text-success-text border-success-border"
                                         : bidEconomics.priceBand ===
                                             PriceBand.ABAIXO_DO_PISO
-                                          ? "bg-rose-100 text-rose-800"
-                                          : "bg-amber-100 text-amber-800"
+                                          ? "bg-danger-soft text-danger-text border-danger-border"
+                                          : "bg-warning-soft text-warning-text border-warning-border"
                                     }`}
                                   >
                                     {bidEconomics.priceBand} (
@@ -1562,18 +1589,18 @@ export function SecondaryMarketTab({
                                     {tokenSymbolOf(offer.quoteToken)} vs. resgate)
                                   </span>
                                 )}
-                                <span className="font-mono font-semibold text-slate-900">
+                                <span className="font-mono font-semibold text-ink">
                                   {formatTokenAmount(bid.grossPrice)}{" "}
                                   {tokenSymbolOf(offer.quoteToken)}
                                 </span>
-                                <span className="text-slate-500">
+                                <span className="font-mono text-ink-muted">
                                   (escrow:{" "}
                                   {formatTokenAmount(bid.totalEscrowed)})
                                 </span>
                               </div>
-                              <div className="text-[11px] text-slate-600">
+                              <div className="text-[11px] text-ink-secondary">
                                 Comprador:{" "}
-                                <strong className="text-slate-900">
+                                <strong className="text-ink">
                                   {buyerDisplay.tag ?? buyerDisplay.short}
                                 </strong>{" "}
                                 · expira {formatTimestampPtBr(bid.expiresAt)}
@@ -1582,18 +1609,18 @@ export function SecondaryMarketTab({
 
                             {/* Alerta de Proteção ao Vendedor antes de acceptBid (AUD7-03) */}
                             {isBidOpen && bidEconomics && isBelowSellerFloor && (
-                              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-[11px] text-rose-950 space-y-2">
-                                <div className="font-bold text-rose-900">
+                              <div className="rounded-xl border border-danger-border bg-danger-soft p-3.5 text-[11px] text-danger-text space-y-2">
+                                <div className="font-bold text-ink">
                                   {bidEconomics.alertTitlePtBr}
                                 </div>
-                                <p className="leading-relaxed">
+                                <p className="leading-relaxed text-ink-secondary">
                                   {bidEconomics.alertMessagePtBr} Piso do vendedor (P_min):{" "}
-                                  <strong className="font-mono">
+                                  <strong className="font-mono text-ink">
                                     {formatTokenAmount(bidEconomics.sellerFloorPrice)}{" "}
                                     {tokenSymbolOf(offer.quoteToken)}
                                   </strong>{" "}
                                   · Diferença face ao resgate direto:{" "}
-                                  <strong className="font-mono">
+                                  <strong className="font-mono text-danger-text">
                                     {formatSignedTokenAmount(
                                       bidEconomics.sellerGainVsDirect,
                                     )}{" "}
@@ -1601,7 +1628,7 @@ export function SecondaryMarketTab({
                                   </strong>
                                   .
                                 </p>
-                                <label className="flex items-start gap-2 font-medium text-rose-950 cursor-pointer pt-1">
+                                <label className="flex items-start gap-2 font-medium text-ink cursor-pointer pt-1">
                                   <input
                                     type="checkbox"
                                     checked={isBelowFloorConfirmed}
@@ -1611,7 +1638,7 @@ export function SecondaryMarketTab({
                                         [bidKey]: e.target.checked,
                                       }))
                                     }
-                                    className="mt-0.5 accent-rose-600"
+                                    className="mt-0.5 accent-danger"
                                   />
                                   <span>
                                     Estou ciente de que esta proposta está abaixo do piso do vendedor e desejo aceitar o DvP mesmo assim.
@@ -1625,12 +1652,12 @@ export function SecondaryMarketTab({
                               <div
                                 className={`rounded-xl border p-3 space-y-2 ${
                                   preflight.allAllowed
-                                    ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
-                                    : "border-rose-300 bg-rose-50 text-rose-950"
+                                    ? "border-success-border bg-success-soft text-success-text"
+                                    : "border-danger-border bg-danger-soft text-danger-text"
                                 }`}
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-1">
-                                  <strong className="text-[11px]">
+                                  <strong className="text-[11px] text-ink">
                                     {preflight.allAllowed
                                       ? `Pré-voo Bilateral DvP: APROVADO (${baseSymbol} V→C e ${quoteSymbol} C→V elegíveis)`
                                       : "Pré-voo Bilateral DvP: BLOQUEADO (Compliance violado entre oferta e aceite!)"}
@@ -1638,21 +1665,21 @@ export function SecondaryMarketTab({
                                 </div>
 
                                 {!preflight.allAllowed && (
-                                  <div className="space-y-1 text-[11px]">
+                                  <div className="space-y-1 text-[11px] text-ink-secondary">
                                     {!preflight.baseLeg.allowed && (
                                       <p>
-                                        <strong>Perna {baseSymbol} (V → C):</strong>{" "}
+                                        <strong className="text-ink">Perna {baseSymbol} (V → C):</strong>{" "}
                                         {preflight.baseLeg.primary.messagePtBr}{" "}
-                                        <span className="font-mono">
+                                        <span className="font-mono text-danger-text">
                                           ({preflight.baseLeg.primary.id})
                                         </span>
                                       </p>
                                     )}
                                     {!preflight.quoteLeg.allowed && (
                                       <p>
-                                        <strong>Perna {quoteSymbol} (C → V):</strong>{" "}
+                                        <strong className="text-ink">Perna {quoteSymbol} (C → V):</strong>{" "}
                                         {preflight.quoteLeg.primary.messagePtBr}{" "}
-                                        <span className="font-mono">
+                                        <span className="font-mono text-danger-text">
                                           ({preflight.quoteLeg.primary.id})
                                         </span>
                                       </p>
@@ -1683,7 +1710,7 @@ export function SecondaryMarketTab({
                                         ? "Marque a confirmação do Alerta de Proteção ao Vendedor acima para liberar o aceite."
                                         : undefined
                                   }
-                                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                  className="vault-btn-success rounded-lg px-3 py-1.5 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                                 >
                                   {busyKey === `accept-${bidKey}-norm`
                                     ? "Liquidando DvP…"
@@ -1702,7 +1729,7 @@ export function SecondaryMarketTab({
                                   onClick={() =>
                                     handleAcceptBid(offer, bid, true)
                                   }
-                                  className="rounded-lg bg-rose-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                                  className="vault-btn-danger rounded-lg px-3 py-1.5 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                                   title={
                                     executionMode === "wallet" && !isSellerActor
                                       ? "Somente a carteira vendedora titular da oferta pode executar acceptBid."
@@ -1736,7 +1763,7 @@ export function SecondaryMarketTab({
                                         sellerPersona,
                                       )
                                     }
-                                    className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                                    className="rounded-lg border border-danger-border bg-danger-soft px-2.5 py-1.5 text-[11px] font-semibold text-danger-text hover:opacity-85 disabled:opacity-45 cursor-pointer"
                                   >
                                     Rejeitar Proposta
                                   </button>
@@ -1759,7 +1786,7 @@ export function SecondaryMarketTab({
                                         buyerPersona,
                                       )
                                     }
-                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                                    className="vault-btn-secondary rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                                   >
                                     Cancelar Proposta
                                   </button>
@@ -1777,7 +1804,7 @@ export function SecondaryMarketTab({
                                       buyerPersona,
                                     )
                                   }
-                                  className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                                  className="rounded-lg border border-warning-border bg-warning-soft px-2.5 py-1.5 text-[11px] font-semibold text-warning-text hover:opacity-85 disabled:opacity-45 cursor-pointer"
                                 >
                                   Reembolsar Proposta (refundBid)
                                 </button>
@@ -1798,28 +1825,28 @@ export function SecondaryMarketTab({
       {/* ===================================================================== */}
       {/* 4. HISTÓRICO DE OFERTAS ENCERRADAS (SETTLED / CANCELLED / EXPIRED)    */}
       {/* ===================================================================== */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-        <h3 className="text-sm font-semibold text-slate-900">
+      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
           Histórico de Ofertas ({closedOffers.length})
-        </h3>
+        </h2>
         {closedOffers.length === 0 ? (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-secondary">
             Nenhuma oferta encerrada registrada ainda nesta rede.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                  <th className="py-2 pr-3">Oferta</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2 pr-3">Vendedor</th>
-                  <th className="py-2 pr-3">Lote</th>
-                  <th className="py-2 pr-3">Mínimo</th>
-                  <th className="py-2">Propostas / Reembolso</th>
+                <tr className="border-b border-subtle text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                  <th className="py-2.5 pr-3">Oferta</th>
+                  <th className="py-2.5 pr-3">Status</th>
+                  <th className="py-2.5 pr-3">Vendedor</th>
+                  <th className="py-2.5 pr-3">Lote</th>
+                  <th className="py-2.5 pr-3">Mínimo</th>
+                  <th className="py-2.5">Propostas / Reembolso</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-subtle">
                 {closedOffers.map((offer) => {
                   const statusMeta =
                     OFFER_STATUS_LABELS[offer.status] ?? OFFER_STATUS_LABELS[2];
@@ -1834,29 +1861,29 @@ export function SecondaryMarketTab({
                   );
 
                   return (
-                    <tr key={offer.offerId.toString()}>
-                      <td className="py-2.5 pr-3 font-mono font-semibold text-slate-900">
+                    <tr key={offer.offerId.toString()} className="hover:bg-elevated-soft/50 transition-colors">
+                      <td className="py-3 pr-3 font-mono font-semibold text-ink">
                         #{offer.offerId.toString()}
                       </td>
-                      <td className="py-2.5 pr-3">
+                      <td className="py-3 pr-3">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}
                         >
                           {statusMeta.label}
                         </span>
                       </td>
-                      <td className="py-2.5 pr-3 font-medium text-slate-800">
+                      <td className="py-3 pr-3 font-medium text-ink">
                         {sellerDisplay.tag ?? sellerDisplay.short}
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-slate-800">
+                      <td className="py-3 pr-3 font-mono text-ink">
                         {formatTokenAmount(offer.baseAmount)}{" "}
                         {tokenSymbolOf(offer.baseToken)}
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-slate-700">
+                      <td className="py-3 pr-3 font-mono text-ink-secondary">
                         {formatTokenAmount(offer.minPrice)}{" "}
                         {tokenSymbolOf(offer.quoteToken)}
                       </td>
-                      <td className="py-2.5">
+                      <td className="py-3">
                         {openOrRefundableBids.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
                             {openOrRefundableBids.map((b) => (
@@ -1871,14 +1898,14 @@ export function SecondaryMarketTab({
                                     personaForAddress(b.buyer),
                                   )
                                 }
-                                className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                                className="rounded-md border border-warning-border bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-text hover:opacity-85 cursor-pointer"
                               >
                                 Reembolsar Bid #{b.bidId.toString()}
                               </button>
                             ))}
                           </div>
                         ) : (
-                          <span className="text-slate-400">Encerrada</span>
+                          <span className="text-ink-muted">Encerrada</span>
                         )}
                       </td>
                     </tr>
