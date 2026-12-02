@@ -1,0 +1,16 @@
+{
+  "name": "@rwa/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Catálogo canônico de erros de compliance, mercado secundário e modelo econômico (alinhado 1:1 com Solidity)",
+  "main": "./errorCatalog.ts",
+  "types": "./errorCatalog.ts",
+  "exports": {
+    ".": "./errorCatalog.ts",
+    "./errorCatalog": "./errorCatalog.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

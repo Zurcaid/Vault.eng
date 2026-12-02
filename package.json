@@ -1,0 +1,26 @@
+{
+  "name": "rwa-regulated-protocol",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Monorepo do protocolo de ativos tokenizados regulados (EURt, USDt, GBPt) com mercado secundário fechado",
+  "packageManager": "npm@10.9.9",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "shared",
+    "web"
+  ],
+  "scripts": {
+    "setup": "npm install && npm run contracts:build && npm run sync:abi",
+    "contracts:build": "cd contracts && forge build",
+    "contracts:test": "cd contracts && forge test -vvv",
+    "sync:abi": "node scripts/sync-abi.mjs",
+    "dev": "npm --workspace web run dev",
+    "build": "npm --workspace web run build",
+    "start": "npm --workspace web run start",
+    "lint": "npm --workspace web run lint",
+    "typecheck": "npm --workspace shared run typecheck && npm --workspace web run typecheck"
+  }
+}

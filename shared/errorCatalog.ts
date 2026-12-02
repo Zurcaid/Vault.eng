@@ -2,8 +2,8 @@
  * Catálogo Canônico de Erros de Compliance, Mercado Secundário e Proteção ao Vendedor.
  *
  * Alinhamento 1:1 com:
- * - `contracts/interfaces/IComplianceEngine.sol`
- * - `contracts/interfaces/ISecondaryMarket.sol`
+ * - `contracts/src/interfaces/IComplianceEngine.sol`
+ * - `contracts/src/interfaces/ISecondaryMarket.sol`
  * - `docs/02-matriz-decisoes.md`
  * - `docs/03-modelo-economico.md`
  *

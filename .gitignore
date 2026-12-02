@@ -1,0 +1,46 @@
+# =============================================================================
+# Variáveis de Ambiente e Segredos (NUNCA versionar)
+# =============================================================================
+.env
+.env.*
+!.env.example
+contracts/.env
+web/.env
+web/.env.*
+
+# =============================================================================
+# Node.js / Monorepo / Next.js / Vercel
+# =============================================================================
+node_modules/
+web/.next/
+web/out/
+web/.vercel/
+web/next-env.d.ts
+.vercel/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# =============================================================================
+# Foundry (Artefatos de Compilação e Execução Local)
+# Nota: web/src/abi/ é intencionalmente versionado para que o build da Vercel
+#       não dependa da instalação do Foundry no ambiente de CI/CD.
+#       Em testnets (Fase 6), recibos de deploy podem ser documentados em docs/
+#       ou versionados seletivamente por chainId (ex.: !contracts/broadcast/**/84532/).
+# =============================================================================
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+contracts/lcov.info
+coverage/
+
+# =============================================================================
+# Sistema Operacional e IDEs
+# =============================================================================
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/*.log

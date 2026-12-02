@@ -2,75 +2,122 @@
 
 ## Objetivo
 
-Construir uma aplicação descentralizada (dApp) em rede de testes que aplica **regras de conformidade diretamente nos contratos inteligentes** de ativos digitais (moedas tokenizadas fictícias), garantindo que nenhuma transferência proibida seja executada — mesmo fora da interface web.
+Construir uma aplicação descentralizada (dApp) em rede de testes que aplica **regras de conformidade diretamente nos contratos inteligentes** de ativos digitais (moedas tokenizadas fictícias `EURt`, `USDt`, `GBPt`), garantindo que nenhuma transferência proibida seja executada — mesmo fora da interface web.
 
-Além de validar automaticamente regras como carteira aprovada, jurisdição, período de carência e limite de concentração sem expor dados pessoais na blockchain, o sistema oferece:
-* **Mensagens de erro legíveis em português**, explicando o motivo de cada bloqueio e a ação recomendada ao usuário.
-* **Mercado secundário fechado** entre carteiras verificadas (oferta, proposta, aceite, cancelamento, expiração e liquidação atômica), acompanhado de uma regra econômica transparente (cotação de tela, spread e penalidade de saída antecipada).
+Além de validar automaticamente regras como carteira aprovada, jurisdição, período de carência e limite de concentração sem expor dados pessoais na blockchain (Zero PII / LGPD), o sistema oferece:
+* **Mensagens de erro legíveis em português**, explicando o motivo de cada bloqueio e a ação recomendada ao usuário (incluindo múltiplas falhas simultâneas via `failureMask`).
+* **Mercado secundário fechado** entre carteiras verificadas (oferta, proposta, aceite, cancelamento, expiração e liquidação atômica DvP), acompanhado de uma regra econômica transparente (cotação de tela, spread, penalidade proporcional de saída antecipada e Alerta de Proteção ao Vendedor).
 * **Suíte de testes automatizados** (unitários, de concorrência e de invariantes/fuzzing) provando que as regras não podem ser contornadas.
 
 ---
 
-## Arquitetura e Stack Recomendada
+## Estrutura do Monorepo e Documentação
+
+```text
+.
+├── docs/
+│   ├── 00-versoes-e-ambiente.md     # Versões exatas fixadas, setup local e deploy na Vercel
+│   ├── 01-regras-e-compliance.md    # As 4 regras on-chain, fronteiras, carteiras W1..W9 e LGPD
+│   ├── 02-matriz-decisoes.md        # Códigos 0..13, bitmask, 16 erros de mercado e cenários M1..M6
+│   ├── 03-modelo-economico.md       # Penalidade linear, Corredor Ganha-Ganha e máquina de estados DvP
+│   └── 04-governanca-e-auditoria.md # RBAC (AccessControl v5), upgrade ERC-165 e trilha de bloqueios
+├── shared/                          # Pacote interno "@rwa/shared" (catálogo de erros + cálculo econômico)
+├── contracts/                       # Workspace Foundry (Solidity 0.8.24 / cancun + OpenZeppelin v5.1.0)
+├── web/                             # Frontend Next.js 15 (App Router + Tailwind v4 + wagmi v2 + viem)
+├── scripts/
+│   └── sync-abi.mjs                 # Sincroniza ABIs de contracts/out/ -> web/src/abi/ (`as const`)
+├── Makefile                         # Atalhos: setup, build, test, anvil, sync-abi, dev
+└── .env.example                     # Variáveis separadas por escopo (Públicas, Sandbox servidor, Foundry)
+```
+
+---
+
+## Instalação e Execução Rápida
+
+> Consulte [`docs/00-versoes-e-ambiente.md`](./docs/00-versoes-e-ambiente.md) para todas as versões fixadas e instruções detalhadas de deploy na Vercel.
+
+```bash
+# 1. Copie as variáveis de ambiente (sem segredos versionados)
+cp .env.example .env
+
+# 2. Setup completo: dependências npm, compilação Foundry e geração de ABIs tipados
+make setup
+# (ou: npm run setup)
+
+# 3. Execute os testes Foundry
+make test
+# (ou: cd contracts && forge test -vvv)
+
+# 4. Inicie o frontend Next.js (modo leitura Base Sepolia pronto sem carteira)
+make dev
+# (ou: npm run dev)
+```
+
+Comandos úteis adicionais:
+* `make anvil` — sobe nó local Anvil (`chainId 31337`) com contas determinísticas mapeadas em `contracts/script/TestWallets.sol`.
+* `make sync-abi` (ou `npm run sync:abi`) — regenera `web/src/abi/*.ts` a partir de `contracts/out/`.
+* `npm run build` — executa o build de produção Next.js (`next build`) simulando o ambiente da Vercel.
+
+---
+
+## Arquitetura e Stack
 
 ### Contratos Inteligentes (On-Chain)
-* **`IdentityRegistry`**: armazena apenas o endereço da carteira e estados técnicos (`aprovada`, `jurisdição`, `fim da carência`), sem dados pessoais (LGPD).
-* **`ComplianceEngine`**: avalia as 4 regras em ordem fixa e expõe `canTransfer()` para pré-validação e tradução de erros.
+* **`IdentityRegistry`**: armazena apenas o endereço da carteira e estados técnicos (`aprovada`, `jurisdição`, `fim da carência`, `kycExpiresAt`), sem dados pessoais (LGPD).
+* **`ComplianceEngine`**: avalia as 4 regras em ordem fixa e expõe `validateTransfer()`, `simulateTransfer()`, `canTransfer()` e `auditTransferAttempt()`.
 * **`RegulatedToken` (ERC-20)**: intercepta toda movimentação em `_update()` (cobrindo `transfer`, `transferFrom`, emissão e queima) e já nasce com gancho opcional (`IReserveAttestation`) para plugar a prova de lastro posteriormente.
-* **`SecondaryMarket`**: gerencia ofertas, propostas e liquidação atômica, revalidando a elegibilidade das carteiras no momento exato da execução.
-* **`ReserveAttestation` *(Opcional — Nível Difícil)***: registra atestações de lastro (emissor, data, validade e saldo em custódia) e pausa novas emissões em caso de divergência ou expiração.
+* **`SecondaryMarket`**: gerencia ofertas, propostas e liquidação atômica (DvP), revalidando a elegibilidade das carteiras no momento exato da execução.
+* **`ReserveAttestation` *(Opcional — Fase 8)***: registra atestações de lastro (emissor, data, validade e saldo em custódia) e pausa novas emissões em caso de divergência ou expiração.
 
-### Tecnologias
-* **Contratos e Testes:** Solidity (`^0.8.24`), OpenZeppelin Contracts v5.x e Foundry (`forge`, `anvil`, `cast`).
-* **Rede de Testes:** Ethereum Sepolia ou Base Sepolia.
-* **Frontend Web:** Next.js (React + TypeScript), Tailwind CSS, `viem`, `wagmi` e RainbowKit.
+### Tecnologias Fixadas
+* **Contratos e Testes:** Solidity `0.8.24` (`cancun`), OpenZeppelin Contracts `v5.1.0`, `forge-std` `v1.9.7` e Foundry `v1.10.1` (`forge`, `anvil`, `cast`).
+* **Redes:** **Base Sepolia (L2 — `84532`)** como rede principal de produção/demo, **Ethereum Sepolia (L1 — `11155111`)** como reserva 100% EVM e **Anvil (`31337`)** local.
+* **Frontend Web:** Next.js `15.5.29` (App Router + TypeScript `5.9.3` strict), Tailwind CSS `4.3.5`, `viem` `2.58.8`, `wagmi` `2.19.5` (conector `injected()`) e `@tanstack/react-query` `5.108.4`.
 
 ---
 
 ## Passo a Passo até a Entrega
 
 ### Fase 1: Modelagem e Regras de Negócio (Antes do Código)
-- [X] Definir as **4 regras de transferência** e sua ordem exata de avaliação (ex.: carteira aprovada → jurisdição → carência → limite de concentração), especificando unidades e fronteiras.
-- [X] Criar a **matriz de decisões** mapeando `Código de Erro` → `Regra acionada` → `Mensagem em português` → `Ação sugerida` (incluindo cenários com múltiplas falhas).
-- [X] Elaborar a **regra econômica** do mercado secundário com exemplo numérico aberto: cotação de tela, spread da plataforma, penalidade de saída antecipada e justificativa de atratividade do mercado.
-- [X] Documentar o modelo de privacidade (como o KYC ocorre off-chain e apenas o status técnico vai on-chain).
+- [X] Definir as **4 regras de transferência** e sua ordem exata de avaliação (carteira aprovada → jurisdição → carência → limite de concentração), especificando unidades e fronteiras.
+- [X] Criar a **matriz de decisões** mapeando `Código de Erro` → `Regra acionada` → `Mensagem em português` → `Ação sugerida` (incluindo cenários com múltiplas falhas `M1..M6`).
+- [X] Elaborar a **regra econômica** do mercado secundário com exemplo numérico aberto: cotação de tela, spread da plataforma, penalidade proporcional de saída antecipada e justificativa de atratividade.
+- [X] Documentar o modelo de privacidade (KYC off-chain e apenas status técnico on-chain — Zero PII / LGPD).
 
-### Fase 2: Configuração do Ambiente
-- [ ] Estruturar o repositório com `/contracts` (Foundry) e `/web` (Next.js).
-- [ ] Inicializar o Foundry (`forge init`) e instalar OpenZeppelin Contracts v5 (`forge install OpenZeppelin/openzeppelin-contracts`), registrando a versão exata utilizada.
-- [ ] Configurar a rede local com `anvil` para desenvolvimento e testes rápidos.
+### Fase 2: Configuração do Ambiente e Monorepo
+- [X] Estruturar o monorepo com npm workspaces (`shared` como `@rwa/shared`, `web` em Next.js) e `/contracts` (Foundry), pronto para build na Vercel.
+- [X] Configurar Foundry (`solc 0.8.24`, `cancun`) e instalar OpenZeppelin Contracts `v5.1.0` + `forge-std` `v1.9.7`, refinando `IRegulatedToken` para herdar `IERC20Metadata`.
+- [X] Criar pipeline automático de sincronização de ABIs (`scripts/sync-abi.mjs`), mapeamento determinístico `TestWallets.sol` (`ADMIN` + `W1..W9`) e *smoke tests* (`SetupSmoke.t.sol` + página inicial Next.js com leitura ao vivo de bloco sem carteira).
+- [X] Documentar versões exatas, variáveis de ambiente (`.env.example`), `.gitignore` estrito e guia de deploy na Vercel (`docs/00-versoes-e-ambiente.md`).
 
 ### Fase 3: Contratos de Conformidade e Token
-- [ ] Implementar `IdentityRegistry` com `AccessControl` (`ADMIN_ROLE`, `COMPLIANCE_ROLE`, `ISSUER_ROLE`).
-- [ ] Implementar `ComplianceEngine` com *Custom Errors* e função `canTransfer()` retornando código de erro e dados auxiliares (ex.: tempo restante de carência).
-- [ ] Implementar `RegulatedToken` (ex.: `EURt`, `USDt`, `GBPt`) herdando `ERC20`, `AccessControl` e `Pausable`, sobrescrevendo `_update()` para exigir aprovação do `ComplianceEngine`.
-- [ ] Adicionar no `RegulatedToken` o gancho opcional (`reserveAttestation` começando em `address(0)`) para futura integração do nível difícil sem refatoração.
+- [ ] Implementar `IdentityRegistry` com `AccessControl` (`DEFAULT_ADMIN_ROLE`, `COMPLIANCE_ROLE`).
+- [ ] Implementar `ComplianceEngine` com *Custom Errors*, `validateTransfer()`, `simulateTransfer()`, `canTransfer()` e `auditTransferAttempt()`.
+- [ ] Implementar `RegulatedToken` (`EURt`, `USDt`, `GBPt`, 6 decimais) herdando `ERC20`, `AccessControl` e `Pausable`, sobrescrevendo `_update()` para exigir aprovação do `ComplianceEngine`.
+- [ ] Manter no `RegulatedToken` o gancho opcional (`reserveAttestation` começando em `address(0)`) e upgrade versionável via ERC-165 (`setComplianceEngine`).
 
 ### Fase 4: Mercado Secundário
-- [ ] Modelar ofertas (`Offer`) e propostas (`Bid`) com estados claros: `Aberta`, `Liquidada`, `Cancelada` e `Expirada`.
+- [ ] Modelar ofertas (`Offer`) e propostas (`Bid`) com estados claros: `OPEN`, `SETTLED`, `CANCELLED` e `EXPIRED`.
 - [ ] Implementar liquidação atômica protegida com `ReentrancyGuard` e padrão *Checks-Effects-Interactions* (evitando liquidação dupla).
-- [ ] Garantir revalidação obrigatória de remetente e destinatário no momento do aceite (tratando carteiras revogadas entre oferta e liquidação).
-- [ ] Emitir eventos completos (`OfferCreated`, `BidSubmitted`, `OfferSettled`, `OfferCancelled`) para histórico auditável.
+- [ ] Garantir revalidação obrigatória de remetente e destinatário no momento do aceite (tratando carteiras revogadas ou expiradas entre oferta e liquidação).
+- [ ] Emitir eventos completos (`OfferCreated`, `BidSubmitted`, `OfferSettled`, `OfferCancelled`, `BidRefunded`) para histórico auditável.
 
 ### Fase 5: Testes Automatizados (Unitários e Invariantes)
-- [ ] Preparar carteiras de teste sintéticas: aprovada, não aprovada, revogada, em carência e jurisdição bloqueada.
-- [ ] Escrever testes unitários para cada regra isolada e combinada, cobrindo fronteiras exatas (ex.: limite máximo e limite + 1) e chamadas diretas a `transfer` e `transferFrom`.
+- [ ] Provisionar as 9 carteiras sintéticas (`W1..W9`) definidas em `TestWallets.sol`.
+- [ ] Escrever testes unitários para cada regra isolada e combinada (`M1..M6`), cobrindo fronteiras exatas e chamadas diretas a `transfer` e `transferFrom`.
 - [ ] Testar cenários críticos do mercado secundário: revogação entre oferta e aceite, tentativa de liquidação dupla, aceites concorrentes e expiração.
-- [ ] Implementar testes de invariantes/fuzzing no Foundry provando:
-  - Conservação de saldos em transferências (nenhum token criado do nada).
-  - Cada oferta liquidada no máximo uma vez.
-  - Nenhum destinatário inelegível recebe tokens em transferências válidas.
+- [ ] Implementar testes de invariantes/fuzzing no Foundry (conservação de saldos, liquidação única por oferta, bloqueio absoluto de destinatários inelegíveis).
 
 ### Fase 6: Publicação em Testnet e Evidências
-- [ ] Obter ETH de teste via *faucet* (Sepolia ou Base Sepolia).
+- [ ] Obter ETH de teste via *faucet* (Base Sepolia L2 principal / Ethereum Sepolia L1 reserva).
 - [ ] Fazer deploy e verificação do código-fonte via `forge script --verify`.
-- [ ] Executar transações reais (aprovadas e bloqueadas) e registrar os links do explorador (Etherscan/Basescan) na documentação.
+- [ ] Executar transações reais (aprovadas e bloqueadas) e registrar os endereços em `web/src/config/contracts.ts` e links do Basescan/Etherscan na documentação.
 
 ### Fase 7: Interface Web (dApp)
-- [ ] Criar camada `errorTranslator.ts` para traduzir erros/códigos dos contratos em mensagens amigáveis em português.
-- [ ] Construir aba de **Transferência Direta** com pré-validação em tempo real (`canTransfer`).
-- [ ] Construir aba de **Mercado Secundário** com listagem de ofertas, criação de propostas, memória de cálculo visível (preço, spread, líquido) e histórico via eventos.
-- [ ] Construir **Painel de Compliance (Simulador)** para alternar o status das carteiras de teste durante demonstrações.
+- [ ] Conectar camada `@rwa/shared` aos contratos publicados para tradução de erros/códigos em português.
+- [ ] Construir aba de **Transferência Direta** com pré-validação em tempo real (`simulateTransfer`) e Botão de Tentativa Direta.
+- [ ] Construir aba de **Mercado Secundário** com listagem de ofertas, criação de propostas, memória de cálculo visível e histórico via eventos.
+- [ ] Construir **Simulador de Compliance** e **Painel de Auditoria** (com suporte opcional ao modo Sandbox ao vivo).
 
 ### Fase 8: Nível Difícil *(Opcional — Adicionável Posteriormente)*
 - [ ] Implementar o contrato `ReserveAttestation` (emissor, data, validade e saldo em custódia).

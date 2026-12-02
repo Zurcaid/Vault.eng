@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {IComplianceEngine} from "./IComplianceEngine.sol";
 import {IReserveAttestation} from "./IReserveAttestation.sol";
 
@@ -8,8 +9,9 @@ import {IReserveAttestation} from "./IReserveAttestation.sol";
 /// @notice Interface do ativo tokenizado regulado (`EURt`, `USDt`, `GBPt`, 6 casas decimais) com
 ///         enforcement obrigatório em `_update()`, motor de compliance versionável, `Pausable` e
 ///         gancho arquitetural opcional para `IReserveAttestation`.
-/// @dev A implementação técnica baseada em ERC-20 / inspiração ERC-3643 não equivale a certificação regulatória.
-interface IRegulatedToken {
+/// @dev Herda `IERC20Metadata` (OpenZeppelin Contracts v5) para evitar redeclarações redundantes na Fase 3.
+///      A implementação técnica baseada em ERC-20 / inspiração ERC-3643 não equivale a certificação regulatória.
+interface IRegulatedToken is IERC20Metadata {
     // -------------------------------------------------------------------------
     // Custom Errors (Governança)
     // -------------------------------------------------------------------------
@@ -45,24 +47,10 @@ interface IRegulatedToken {
     );
 
     // -------------------------------------------------------------------------
-    // Standard ERC-20 & Pausable Surface
+    // Pausable Surface
     // -------------------------------------------------------------------------
-    /// @dev Nota para Fase 2 (Setup Foundry + OpenZeppelin v5):
-    ///      Assim que `@openzeppelin/contracts` v5 for instalado, esta interface deverá herdar
-    ///      `IERC20Metadata` (`import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";`)
-    ///      e remover as 9 redeclarações manuais abaixo (`name`, `symbol`, `decimals`, `totalSupply`,
-    ///      `balanceOf`, `allowance`, `approve`, `transfer`, `transferFrom`), evitando redundância de
-    ///      `override(ERC20, IRegulatedToken)` na implementação da Fase 3.
 
-    function name() external view returns (string memory);
-    function symbol() external view returns (string memory);
-    function decimals() external view returns (uint8);
-    function totalSupply() external view returns (uint256);
-    function balanceOf(address account) external view returns (uint256);
-    function allowance(address owner, address spender) external view returns (uint256);
-    function approve(address spender, uint256 value) external returns (bool);
-    function transfer(address to, uint256 value) external returns (bool);
-    function transferFrom(address from, address to, uint256 value) external returns (bool);
+    /// @notice Retorna `true` se as movimentações do token estiverem pausadas.
     function paused() external view returns (bool);
 
     // -------------------------------------------------------------------------
