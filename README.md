@@ -91,10 +91,10 @@ Comandos úteis adicionais:
 - [X] Documentar versões exatas, variáveis de ambiente (`.env.example`), `.gitignore` estrito e guia de deploy na Vercel (`docs/00-versoes-e-ambiente.md`).
 
 ### Fase 3: Contratos de Conformidade e Token
-- [ ] Implementar `IdentityRegistry` com `AccessControl` (`DEFAULT_ADMIN_ROLE`, `COMPLIANCE_ROLE`).
-- [ ] Implementar `ComplianceEngine` com *Custom Errors*, `validateTransfer()`, `simulateTransfer()`, `canTransfer()` e `auditTransferAttempt()`.
-- [ ] Implementar `RegulatedToken` (`EURt`, `USDt`, `GBPt`, 6 decimais) herdando `ERC20`, `AccessControl` e `Pausable`, sobrescrevendo `_update()` para exigir aprovação do `ComplianceEngine`.
-- [ ] Manter no `RegulatedToken` o gancho opcional (`reserveAttestation` começando em `address(0)`) e upgrade versionável via ERC-165 (`setComplianceEngine`).
+- [X] Implementar `IdentityRegistry` com `AccessControl` (`DEFAULT_ADMIN_ROLE`, `COMPLIANCE_ROLE`).
+- [X] Implementar `ComplianceEngine` com *Custom Errors*, `validateTransfer()`, `simulateTransfer()`, `canTransfer()` e `auditTransferAttempt()`.
+- [X] Implementar `RegulatedToken` (`EURt`, `USDt`, `GBPt`, 6 decimais) herdando `ERC20`, `AccessControl` e `Pausable`, sobrescrevendo `_update()` para exigir aprovação do `ComplianceEngine`.
+- [X] Manter no `RegulatedToken` o gancho opcional (`reserveAttestation` começando em `address(0)`) e upgrade versionável via ERC-165 (`setComplianceEngine`).
 
 ### Fase 4: Mercado Secundário
 - [ ] Modelar ofertas (`Offer`) e propostas (`Bid`) com estados claros: `OPEN`, `SETTLED`, `CANCELLED` e `EXPIRED`.

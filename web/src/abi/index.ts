@@ -1,21 +1,30 @@
 // Arquivo gerado automaticamente por scripts/sync-abi.mjs — NÃO EDITAR MANUALMENTE.
 
+export { ComplianceEngineAbi } from "./ComplianceEngine";
 export { IComplianceEngineAbi } from "./IComplianceEngine";
 export { IIdentityRegistryAbi } from "./IIdentityRegistry";
 export { IRegulatedTokenAbi } from "./IRegulatedToken";
 export { IReserveAttestationAbi } from "./IReserveAttestation";
 export { ISecondaryMarketAbi } from "./ISecondaryMarket";
+export { IdentityRegistryAbi } from "./IdentityRegistry";
+export { RegulatedTokenAbi } from "./RegulatedToken";
 
+import { ComplianceEngineAbi } from "./ComplianceEngine";
 import { IComplianceEngineAbi } from "./IComplianceEngine";
 import { IIdentityRegistryAbi } from "./IIdentityRegistry";
 import { IRegulatedTokenAbi } from "./IRegulatedToken";
 import { IReserveAttestationAbi } from "./IReserveAttestation";
 import { ISecondaryMarketAbi } from "./ISecondaryMarket";
+import { IdentityRegistryAbi } from "./IdentityRegistry";
+import { RegulatedTokenAbi } from "./RegulatedToken";
 
 export const CONTRACT_ABIS = {
+  ComplianceEngine: ComplianceEngineAbi,
   IComplianceEngine: IComplianceEngineAbi,
   IIdentityRegistry: IIdentityRegistryAbi,
   IRegulatedToken: IRegulatedTokenAbi,
   IReserveAttestation: IReserveAttestationAbi,
   ISecondaryMarket: ISecondaryMarketAbi,
+  IdentityRegistry: IdentityRegistryAbi,
+  RegulatedToken: RegulatedTokenAbi,
 } as const;
