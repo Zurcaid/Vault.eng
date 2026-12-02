@@ -143,6 +143,8 @@ export function DirectTransferTab({
     () => demoWallets?.W2 ?? "",
   );
   const [amountInput, setAmountInput] = useState<string>("10");
+  const [scenariosOpen, setScenariosOpen] = useState<boolean>(false);
+  const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<
     "transfer" | "bypass" | "audit" | null
   >(null);
@@ -151,6 +153,7 @@ export function DirectTransferTab({
   // Sincroniza destinatário padrão e limpa feedback ao trocar de rede (AUD7-04)
   useEffect(() => {
     setRecipientInput(demoWallets?.W2 ?? "");
+    setActiveScenarioId(null);
     setFeedback(null);
   }, [chainId, demoWallets]);
 
@@ -356,6 +359,11 @@ export function DirectTransferTab({
     executionMode === "sandbox" && sandboxPersona === "ADMIN";
   const canWriteTransfer = canWrite && !isSandboxAdminSender;
 
+  const activeScenario = useMemo(
+    () => QUICK_SCENARIOS.find((s) => s.id === activeScenarioId) ?? null,
+    [activeScenarioId],
+  );
+
   const applyQuickScenario = (scenario: QuickScenario) => {
     setSelectedToken(scenario.token);
     setAmountInput(scenario.amountInput);
@@ -367,6 +375,7 @@ export function DirectTransferTab({
     if (demoWallets && scenario.toPersona !== "ADMIN") {
       setRecipientInput(demoWallets[scenario.toPersona]);
     }
+    setActiveScenarioId(scenario.id);
     setFeedback(null);
   };
 
@@ -601,41 +610,99 @@ export function DirectTransferTab({
 
   return (
     <div className="space-y-6">
-      {/* 5 Botões de Cenários Rápidos para Pitch */}
-      <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      {/* Painel Retrátil: Cenários Rápidos de Demonstração (recolhido por padrão) */}
+      <section className="vault-card rounded-2xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setScenariosOpen((prev) => !prev)}
+          aria-expanded={scenariosOpen}
+          aria-controls="quick-scenarios-panel"
+          className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-elevated-soft/45 transition-colors duration-150 cursor-pointer"
+        >
+          <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
-              Cenários Rápidos de Demonstração (1 clique)
+              Cenários Rápidos de Demonstração
             </h2>
-            <p className="text-xs text-ink-secondary mt-0.5">
-              Preenche automaticamente ativo, remetente sintético, destinatário e valor exato (6 casas decimais).
-            </p>
+            <span className="rounded-full bg-gold-soft border border-gold-border px-2.5 py-0.5 font-mono text-[10px] font-semibold text-gold">
+              {QUICK_SCENARIOS.length} cenários
+            </span>
+            {activeScenario && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-elevated-soft border border-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary truncate max-w-[260px] sm:max-w-none">
+                <span className="h-1.5 w-1.5 rounded-full bg-gold shrink-0" />
+                Aplicado: {activeScenario.label}
+              </span>
+            )}
           </div>
-          <span className="rounded-full bg-elevated-soft px-3 py-1 text-[11px] font-medium text-ink-secondary border border-subtle">
-            W1..W9 = apelidos sintéticos off-chain (Zero PII)
-          </span>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {QUICK_SCENARIOS.map((sc) => (
-            <button
-              key={sc.id}
-              type="button"
-              onClick={() => applyQuickScenario(sc)}
-              title={sc.hint}
-              className="text-left rounded-xl border border-subtle bg-elevated-soft p-3.5 hover:border-active hover:bg-surface-solid transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5"
-            >
-              <span className="text-xs font-semibold text-ink leading-snug">
-                {sc.label}
-              </span>
-              <span
-                className={`self-start rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${sc.badgeClass}`}
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden md:inline text-[11px] text-ink-muted">
+              {scenariosOpen ? "Recolher presets" : "Expandir presets (1 clique)"}
+            </span>
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-subtle bg-elevated-soft text-ink-secondary">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 transition-transform duration-200 ease-out ${
+                  scenariosOpen ? "rotate-180 text-gold" : ""
+                }`}
               >
-                {sc.badge}
-              </span>
-            </button>
-          ))}
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
+          </div>
+        </button>
+
+        <div
+          id="quick-scenarios-panel"
+          className={`grid transition-[grid-template-rows] duration-200 ease-out ${
+            scenariosOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="px-5 sm:px-6 pb-5 sm:pb-6 pt-3.5 border-t border-subtle space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-ink-secondary">
+                  Preenche automaticamente ativo, remetente sintético, destinatário e valor exato (6 casas decimais).
+                </p>
+                <span className="rounded-full bg-elevated-soft px-3 py-1 text-[11px] font-medium text-ink-secondary border border-subtle">
+                  W1..W9 = apelidos sintéticos off-chain (Zero PII)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                {QUICK_SCENARIOS.map((sc) => {
+                  const isApplied = activeScenarioId === sc.id;
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => applyQuickScenario(sc)}
+                      title={sc.hint}
+                      className={`text-left rounded-xl border p-3.5 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 ${
+                        isApplied
+                          ? "border-active bg-gold-soft/75 ring-1 ring-gold/25"
+                          : "border-subtle bg-elevated-soft hover:border-active hover:bg-surface-solid"
+                      }`}
+                    >
+                      <span className="text-xs font-semibold text-ink leading-snug">
+                        {sc.label}
+                      </span>
+                      <span
+                        className={`self-start rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${sc.badgeClass}`}
+                      >
+                        {sc.badge}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

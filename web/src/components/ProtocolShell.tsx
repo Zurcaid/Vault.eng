@@ -11,7 +11,6 @@ import {
 } from "wagmi";
 import {
   CHAIN_METADATA,
-  SUPPORTED_CHAINS,
   getDefaultChainId,
   type SupportedChainId,
 } from "@/config/chains";
@@ -26,6 +25,11 @@ import type {
   SandboxPersonaId,
   SandboxStatusResponse,
 } from "@/lib/protocol";
+import {
+  ExecutionDrawer,
+  SlidersIcon,
+  formatExecutionSummary,
+} from "./ExecutionDrawer";
 import { useTheme } from "./ThemeProvider";
 import { AuditAndProofsTab } from "./tabs/AuditAndProofsTab";
 import { ComplianceSimulatorTab } from "./tabs/ComplianceSimulatorTab";
@@ -37,31 +41,26 @@ type TabId = "transfer" | "market" | "simulator" | "audit";
 const DAPP_TABS: readonly {
   id: TabId;
   label: string;
-  shortLabel: string;
   subtitle: string;
 }[] = [
   {
     id: "transfer",
     label: "Transferência Direta",
-    shortLabel: "Transferência Direta",
     subtitle: "Pré-voo multi-falha em tempo real & Teste de Burla on-chain",
   },
   {
     id: "market",
     label: "Mercado Secundário",
-    shortLabel: "Mercado Secundário",
     subtitle: "Corredor Ganha-Ganha, livro de ofertas & liquidação atômica DvP",
   },
   {
     id: "simulator",
     label: "Simulador de Compliance",
-    shortLabel: "Simulador de Compliance",
     subtitle: "Identidades técnicas W1..W9 (Zero PII) & governança emergencial",
   },
   {
     id: "audit",
     label: "Auditoria, Provas & Lastro",
-    shortLabel: "Auditoria & Lastro",
     subtitle: "Prova de reservas, evidências criptográficas & trilha de eventos",
   },
 ] as const;
@@ -147,6 +146,7 @@ export function ProtocolShell() {
   );
   const [activeTab, setActiveTab] = useState<TabId>("transfer");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [executionMode, setExecutionMode] = useState<ExecutionMode>("readonly");
   const [userPickedMode, setUserPickedMode] = useState(false);
   const [walletConnectAttempted, setWalletConnectAttempted] = useState(false);
@@ -190,17 +190,21 @@ export function ProtocolShell() {
     [sandboxStatusQuery.data, selectedChainId],
   );
 
-  // Seleciona Modo Sandbox automaticamente quando disponível na rede ativa (se o usuário ainda não escolheu manualmente)
+  // Padrão obrigatório: inicializa em Modo Sandbox sempre que enabled: true na rede ativa;
+  // cai em Somente Leitura apenas se o Sandbox estiver desligado no servidor.
   useEffect(() => {
     if (!hasMounted || userPickedMode) return;
     if (sandboxEnabledForChain) {
       setExecutionMode("sandbox");
-    } else if (isConnected && address) {
-      setExecutionMode("wallet");
-    } else {
+    } else if (sandboxStatusQuery.isFetched) {
       setExecutionMode("readonly");
     }
-  }, [hasMounted, userPickedMode, sandboxEnabledForChain, isConnected, address]);
+  }, [
+    hasMounted,
+    userPickedMode,
+    sandboxEnabledForChain,
+    sandboxStatusQuery.isFetched,
+  ]);
 
   // Se o usuário estiver em Sandbox e trocar para uma rede sem Sandbox ativo, cai graciosamente para Somente Leitura
   useEffect(() => {
@@ -295,11 +299,31 @@ export function ProtocolShell() {
     setMobileMenuOpen(false);
   };
 
-  const showWalletConnectError =
+  const handleToggleSettings = () => {
+    setMobileMenuOpen(false);
+    setSettingsOpen((prev) => !prev);
+  };
+
+  const handleToggleMobileMenu = () => {
+    setSettingsOpen(false);
+    setMobileMenuOpen((prev) => !prev);
+  };
+
+  const walletConnectErrorMessage =
     hasMounted &&
     executionMode === "wallet" &&
     walletConnectAttempted &&
-    Boolean(connectError);
+    connectError
+      ? connectError.message
+      : null;
+
+  const compactSummary = formatExecutionSummary({
+    hasMounted,
+    executionMode,
+    sandboxEnabledForChain,
+    sandboxPersona,
+    selectedChainId,
+  });
 
   const tabProps = {
     chainId: selectedChainId,
@@ -318,7 +342,7 @@ export function ProtocolShell() {
   return (
     <div className="min-h-screen flex flex-col text-ink relative">
       {/* =================================================================== */}
-      {/* CABEÇALHO SUPERIOR FIXO — LOGO, NAVEGAÇÃO PRINCIPAL & TEMA          */}
+      {/* CABEÇALHO SUPERIOR FIXO — LOGO · 4 ABAS · TEMA + CONFIGURAÇÕES      */}
       {/* =================================================================== */}
       <header
         className="sticky top-0 z-40 border-b border-subtle backdrop-blur-md transition-colors duration-200"
@@ -333,7 +357,7 @@ export function ProtocolShell() {
               className="flex items-center gap-3 text-left group shrink-0 cursor-pointer"
               aria-label="Vault Engineering — Ir para Transferência Direta"
             >
-              <div className="relative h-10 w-10 sm:h-11 sm:w-11 shrink-0 overflow-hidden rounded-lg bg-[#161412] border border-[#D4AF63]/45 shadow-xs transition-transform duration-200 group-hover:border-[#D4AF63]/80">
+              <div className="relative h-10 w-10 sm:h-11 sm:w-11 shrink-0 overflow-hidden rounded-lg bg-[#161412] border border-[#D4AF63]/45 shadow-xs transition-colors duration-200 group-hover:border-[#D4AF63]/80">
                 <img
                   src="/vaultEngineering_logo.jpg"
                   alt="Logo Vault Engineering"
@@ -388,40 +412,9 @@ export function ProtocolShell() {
               })}
             </nav>
 
-            {/* Direita: Rede + Bloco ao Vivo + Switch Claro/Escuro + Menu Mobile */}
+            {/* Direita: Switch de Tema Claro/Escuro (simétrico) + Gatilho Configurações + Menu Mobile */}
             <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-              {/* Indicador discreto de rede ativa + bloco */}
-              <div
-                className="hidden sm:inline-flex items-center gap-2 rounded-full border border-subtle bg-surface-solid/80 px-3 py-1.5 text-[11px]"
-                title={`Leitura pública via RPC (${activeChainMeta.name})`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full shrink-0 ${
-                    isBlockError
-                      ? "bg-danger"
-                      : blockNumber !== undefined
-                        ? "bg-success animate-pulse"
-                        : "bg-warning"
-                  }`}
-                />
-                <span className="font-medium text-ink-secondary">
-                  {activeChainMeta.shortLabel}
-                </span>
-                <span className="text-ink-muted" aria-hidden="true">
-                  ·
-                </span>
-                <span className="font-mono font-semibold text-ink">
-                  {isBlockLoading
-                    ? "…"
-                    : isBlockError
-                      ? "RPC offline"
-                      : blockNumber !== undefined
-                        ? `#${blockNumber.toLocaleString("pt-BR")}`
-                        : "—"}
-                </span>
-              </div>
-
-              {/* Switch de Tema Claro / Escuro (Pill Acessível) */}
+              {/* Switch de Tema Claro / Escuro — geometria determinística 60×32px (interno 58×30px, pino 24×24px, folga exata 3px em todos os lados) */}
               <button
                 type="button"
                 role="switch"
@@ -431,40 +424,69 @@ export function ProtocolShell() {
                     ? "Alternar para tema claro"
                     : "Alternar para tema escuro"
                 }
-                title={isDark ? "Modo Claro" : "Modo Escuro"}
+                title={isDark ? "Mudar para Modo Claro" : "Mudar para Modo Escuro"}
                 onClick={toggleTheme}
-                className="relative inline-flex h-8 w-[60px] items-center rounded-full border border-strong bg-elevated p-1 transition-colors duration-200 hover:border-active cursor-pointer shrink-0"
+                className="relative inline-flex h-8 w-[60px] shrink-0 items-center rounded-full border border-strong bg-elevated transition-colors duration-200 hover:border-active cursor-pointer"
               >
-                <span className="flex w-full items-center justify-between px-1">
-                  <SunIcon
-                    className={`h-3.5 w-3.5 transition-opacity duration-200 ${
-                      isDark ? "text-ink-muted opacity-55" : "text-gold opacity-100"
-                    }`}
-                  />
-                  <MoonIcon
-                    className={`h-3.5 w-3.5 transition-opacity duration-200 ${
-                      isDark ? "text-gold opacity-100" : "text-ink-muted opacity-55"
-                    }`}
-                  />
+                {/* Ícones de trilha centralizados exatamente em (15px, 15px) e (43px, 15px) */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[3px] top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center opacity-0 dark:opacity-55 transition-opacity duration-200"
+                >
+                  <SunIcon className="h-3.5 w-3.5 text-ink-muted" />
                 </span>
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-surface-solid border border-gold-border shadow-xs transition-transform duration-200 ${
-                    isDark ? "translate-x-[26px]" : "translate-x-0"
-                  }`}
+                  className="pointer-events-none absolute right-[3px] top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center opacity-55 dark:opacity-0 transition-opacity duration-200"
                 >
-                  {isDark ? (
-                    <MoonIcon className="h-3.5 w-3.5 text-gold" />
-                  ) : (
-                    <SunIcon className="h-3.5 w-3.5 text-gold" />
-                  )}
+                  <MoonIcon className="h-3.5 w-3.5 text-ink-muted" />
+                </span>
+
+                {/* Pino móvel 24×24px centralizado verticalmente e deslocado 0px ↔ 28px via classe .dark (0 layout shift na hidratação) */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[3px] top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full bg-surface-solid border border-gold-border shadow-xs translate-x-0 dark:translate-x-[28px] transition-transform duration-200 ease-out"
+                >
+                  <SunIcon className="h-3.5 w-3.5 text-gold block dark:hidden" />
+                  <MoonIcon className="h-3.5 w-3.5 text-gold hidden dark:block" />
+                </span>
+              </button>
+
+              {/* Gatilho Compacto do Painel Lateral de Configurações */}
+              <button
+                type="button"
+                onClick={handleToggleSettings}
+                aria-expanded={settingsOpen}
+                aria-controls="execution-settings-drawer"
+                aria-label="Abrir configurações de execução"
+                title="Configurações de Execução, Persona, Rede e MetaMask"
+                className={`inline-flex h-9 items-center gap-2 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                  settingsOpen
+                    ? "border-active bg-gold-soft text-ink"
+                    : "border-strong bg-surface-solid/90 text-ink hover:border-active"
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full shrink-0 ${
+                    isBlockError
+                      ? "bg-danger"
+                      : executionMode === "sandbox" && sandboxEnabledForChain
+                        ? "bg-gold"
+                        : isWalletConnected
+                          ? "bg-success"
+                          : "bg-ink-muted"
+                  }`}
+                />
+                <SlidersIcon className="h-3.5 w-3.5 text-gold shrink-0" />
+                <span className="hidden sm:inline font-mono text-[11px] tracking-tight">
+                  {compactSummary}
                 </span>
               </button>
 
               {/* Botão Menu Mobile / Tablet */}
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                onClick={handleToggleMobileMenu}
                 aria-expanded={mobileMenuOpen}
                 aria-controls="mobile-nav-drawer"
                 aria-label="Abrir menu de navegação"
@@ -514,189 +536,49 @@ export function ProtocolShell() {
                   </button>
                 );
               })}
-
-              {/* Status de rede mobile */}
-              <div className="pt-2 mt-2 border-t border-subtle flex items-center justify-between text-[11px] text-ink-secondary sm:hidden">
-                <span>Rede ativa: {activeChainMeta.name}</span>
-                <span className="font-mono font-semibold text-ink">
-                  {isBlockLoading
-                    ? "…"
-                    : isBlockError
-                      ? "RPC offline"
-                      : blockNumber !== undefined
-                        ? `Bloco #${blockNumber.toLocaleString("pt-BR")}`
-                        : "—"}
-                </span>
-              </div>
             </nav>
           </div>
         )}
       </header>
 
       {/* =================================================================== */}
-      {/* SUB-BARRA INSTITUCIONAL — MODO DE EXECUÇÃO, PERSONA, REDE & WALLET  */}
+      {/* MENU LATERAL DIREITO FLUTUANTE / RETRÁTIL DE CONFIGURAÇÕES          */}
       {/* =================================================================== */}
-      <div
-        className="border-b border-subtle backdrop-blur-sm"
-        style={{ backgroundColor: "var(--bg-subbar)" }}
-      >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-          {/* Esquerda: Modo de Execução + Persona Sandbox */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-              Execução
-            </span>
-            <div className="inline-flex flex-wrap items-center rounded-lg border border-subtle bg-surface-solid/85 p-0.5 gap-0.5">
-              {sandboxEnabledForChain && (
-                <button
-                  type="button"
-                  onClick={() => handleSelectMode("sandbox")}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all duration-150 cursor-pointer ${
-                    executionMode === "sandbox"
-                      ? "vault-btn-gold shadow-xs"
-                      : "text-ink-secondary hover:text-ink"
-                  }`}
-                >
-                  Modo Sandbox
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleSelectMode("wallet")}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all duration-150 cursor-pointer ${
-                  executionMode === "wallet"
-                    ? "vault-btn-primary shadow-xs"
-                    : "text-ink-secondary hover:text-ink"
-                }`}
-              >
-                Carteira Própria
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectMode("readonly")}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all duration-150 cursor-pointer ${
-                  executionMode === "readonly"
-                    ? "bg-elevated text-ink border border-strong"
-                    : "text-ink-secondary hover:text-ink"
-                }`}
-              >
-                Somente Leitura
-              </button>
-            </div>
-
-            {/* Seletor de Persona quando em Modo Sandbox */}
-            {hasMounted &&
-              executionMode === "sandbox" &&
-              sandboxEnabledForChain && (
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="sandbox-persona-select"
-                    className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold shrink-0"
-                  >
-                    Persona
-                  </label>
-                  <select
-                    id="sandbox-persona-select"
-                    value={sandboxPersona}
-                    onChange={(e) =>
-                      setSandboxPersona(e.target.value as SandboxPersonaId)
-                    }
-                    className="vault-select rounded-lg px-2.5 py-1 text-xs font-semibold max-w-[230px] sm:max-w-none"
-                  >
-                    {personasForChain.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label} ({shortenAddress(p.address)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-          </div>
-
-          {/* Direita: Seletor de Rede + Status Deploy + Carteira MetaMask */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
-                isDeployed
-                  ? "bg-success-soft text-success-text border-success-border"
-                  : "bg-warning-soft text-warning-text border-warning-border"
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isDeployed ? "bg-success" : "bg-warning"
-                }`}
-              />
-              {isDeployed ? "On-Chain Ativo" : "Aguardando Deploy"}
-            </span>
-
-            {/* Seletor de Rede */}
-            <div className="inline-flex items-center rounded-lg border border-subtle bg-surface-solid/85 p-0.5">
-              {SUPPORTED_CHAINS.map((chain) => {
-                const id = chain.id as SupportedChainId;
-                const meta = CHAIN_METADATA[id];
-                const isSelected = selectedChainId === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => handleSelectChain(id)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                      isSelected
-                        ? "bg-gold-soft text-gold border border-gold-border"
-                        : "text-ink-secondary hover:text-ink"
-                    }`}
-                  >
-                    {meta.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-
-            {isWrongWalletChain && (
-              <button
-                type="button"
-                onClick={handleSwitchToSelectedChain}
-                disabled={isSwitching}
-                className="vault-btn-warning rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-60 cursor-pointer"
-              >
-                {isSwitching ? "Trocando…" : `Trocar p/ ${activeChainMeta.name}`}
-              </button>
-            )}
-
-            {isWalletConnected && address ? (
-              <div className="inline-flex items-center gap-2 rounded-lg border border-success-border bg-success-soft px-2.5 py-1 text-xs">
-                <span className="font-mono font-semibold text-success-text">
-                  {shortenAddress(address)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => disconnect()}
-                  className="text-success-text hover:underline font-semibold cursor-pointer"
-                >
-                  Sair
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={handleConnectMetaMask}
-                disabled={!hasMounted || isConnecting}
-                className="vault-btn-primary rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-60 cursor-pointer"
-              >
-                {hasMounted && isConnecting
-                  ? "Conectando…"
-                  : "Conectar MetaMask"}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+      <ExecutionDrawer
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        hasMounted={hasMounted}
+        selectedChainId={selectedChainId}
+        onSelectChain={handleSelectChain}
+        isDeployed={isDeployed}
+        blockNumber={blockNumber}
+        isBlockLoading={isBlockLoading}
+        isBlockError={isBlockError}
+        executionMode={executionMode}
+        onSelectMode={handleSelectMode}
+        sandboxEnabledForChain={sandboxEnabledForChain}
+        sandboxPersona={sandboxPersona}
+        onSelectSandboxPersona={setSandboxPersona}
+        personasForChain={personasForChain}
+        isWalletConnected={isWalletConnected}
+        connectedAddress={isWalletConnected ? address : undefined}
+        isWrongWalletChain={isWrongWalletChain}
+        isConnecting={isConnecting}
+        isSwitching={isSwitching}
+        onConnectMetaMask={handleConnectMetaMask}
+        onDisconnect={() => disconnect()}
+        onSwitchChain={handleSwitchToSelectedChain}
+        walletConnectErrorMessage={walletConnectErrorMessage}
+        onDismissWalletError={() => {
+          setWalletConnectAttempted(false);
+          resetConnect();
+        }}
+      />
 
       {/* =================================================================== */}
       {/* CONTEÚDO PRINCIPAL                                                  */}
       {/* =================================================================== */}
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 py-7 sm:py-9 space-y-7">
+      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 py-7 sm:py-8 space-y-6">
         {/* Cabeçalho Editorial do Módulo Ativo */}
         <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-subtle">
           <div className="space-y-1">
@@ -717,38 +599,22 @@ export function ProtocolShell() {
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-2 self-start sm:self-end rounded-full border border-subtle bg-surface px-3.5 py-1.5 text-[11px] text-ink-secondary backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="inline-flex items-center gap-2 self-start sm:self-end rounded-full border border-subtle bg-surface px-3.5 py-1.5 text-[11px] text-ink-secondary hover:border-active hover:text-ink transition-colors backdrop-blur-md cursor-pointer"
+            title="Clique para ajustar modo de execução, persona ou rede"
+          >
             <span className="h-1.5 w-1.5 rounded-full bg-gold shrink-0" />
             <span>
               {hasMounted && executionMode === "sandbox" && sandboxEnabledForChain
-                ? "Sandbox ativo · assinaturas em testnet via servidor"
+                ? `Sandbox ativo (${sandboxPersona}) · assinaturas em testnet`
                 : executionMode === "wallet"
                   ? "Carteira própria · assinatura direta via MetaMask"
                   : "Leitura pública on-chain · Zero PII"}
             </span>
-          </div>
+          </button>
         </section>
-
-        {/* Aviso de erro de carteira: exibido SOMENTE se o usuário escolher Carteira Própria e clicar para conectar */}
-        {showWalletConnectError && connectError && (
-          <div className="rounded-2xl border border-warning-border bg-warning-soft px-4 py-3 text-xs text-warning-text flex flex-wrap items-center justify-between gap-2 backdrop-blur-md">
-            <div>
-              <strong className="font-semibold">Conexão de carteira:</strong>{" "}
-              {connectError.message}. Você pode continuar normalmente no Modo
-              Sandbox ou Somente Leitura.
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setWalletConnectAttempted(false);
-                resetConnect();
-              }}
-              className="text-[11px] font-semibold underline hover:opacity-80 cursor-pointer"
-            >
-              Dispensar
-            </button>
-          </div>
-        )}
 
         {/* Módulo Ativo */}
         <div>
