@@ -415,9 +415,11 @@ contract SecondaryMarketTest is Test {
         assertEq(usdt.balanceOf(feeCollector), feeUsdtBefore + 323_400);
         assertEq(eurt.balanceOf(feeCollector), 0);
 
-        // Contrato SecondaryMarket termina com saldo 0 em ambos os tokens
+        // Contrato SecondaryMarket termina com saldo 0 em ambos os tokens e escrowedBalanceOf zerado
         assertEq(eurt.balanceOf(address(market)), 0);
         assertEq(usdt.balanceOf(address(market)), 0);
+        assertEq(market.escrowedBalanceOf(address(eurt), TestWallets.W1), 0);
+        assertEq(market.escrowedBalanceOf(address(usdt), TestWallets.W2), 0);
 
         // Estados terminais gravados
         assertEq(uint8(market.getOffer(offerId).status), uint8(ISecondaryMarket.OfferStatus.SETTLED));
@@ -1259,5 +1261,191 @@ contract SecondaryMarketTest is Test {
         );
         market.submitBid(offerId, 11 * SCALE, T0 + 3 days);
         vm.stopPrank();
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Testes de Regressão da Auditoria (AUD-01 e AUD-06)
+    // -------------------------------------------------------------------------
+
+    function test_Regression_AUD01_EscrowParkingCannotBypassBaseTokenConcentration() public {
+        // Leva W8 exatamente ao teto de concentração de EURt (20% de 10.000 = 2.000 EURt)
+        vm.prank(TestWallets.W1);
+        assertTrue(eurt.transfer(TestWallets.W8, 320 * SCALE));
+        assertEq(eurt.balanceOf(TestWallets.W8), 2_000 * SCALE);
+
+        // W8 estaciona todo o saldo (2.000 EURt) em oferta com minPrice inatingível
+        vm.startPrank(TestWallets.W8);
+        eurt.approve(address(market), 2_000 * SCALE);
+        uint256 offerId =
+            market.createOffer(address(eurt), address(usdt), 2_000 * SCALE, type(uint256).max, T0 + 7 days);
+        vm.stopPrank();
+
+        assertEq(eurt.balanceOf(TestWallets.W8), 0);
+        assertEq(market.escrowedBalanceOf(address(eurt), TestWallets.W8), 2_000 * SCALE);
+
+        // Tentativa de burla: W1 tenta transferir +1 unidade atômica ou +100 EURt para W8 -> BLOQUEADO!
+        vm.startPrank(TestWallets.W1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IComplianceEngine.ConcentrationLimitExceeded.selector,
+                TestWallets.W8,
+                2_000 * SCALE + 1,
+                2_000 * SCALE,
+                0
+            )
+        );
+        eurt.transfer(TestWallets.W8, 1);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IComplianceEngine.ConcentrationLimitExceeded.selector,
+                TestWallets.W8,
+                2_100 * SCALE,
+                2_000 * SCALE,
+                0
+            )
+        );
+        eurt.transfer(TestWallets.W8, 100 * SCALE);
+        vm.stopPrank();
+
+        // Cancelar a oferta devolve integralmente o principal e zera escrowedBalanceOf
+        vm.prank(TestWallets.W8);
+        market.cancelOffer(offerId);
+        assertEq(eurt.balanceOf(TestWallets.W8), 2_000 * SCALE);
+        assertEq(market.escrowedBalanceOf(address(eurt), TestWallets.W8), 0);
+    }
+
+    function test_Regression_AUD01_EscrowParkingCannotBypassQuoteTokenConcentration() public {
+        // USDt totalSupply = 50.000 -> teto 20% = 10.000 USDt. Leva W2 (2.000) até exatamente 10.000 USDt.
+        vm.prank(liquidityHolder);
+        assertTrue(usdt.transfer(TestWallets.W2, 8_000 * SCALE));
+        assertEq(usdt.balanceOf(TestWallets.W2), 10_000 * SCALE);
+
+        // W1 abre oferta dummy de 1 unidade atômica de EURt
+        uint256 offerId = _createW1Offer(1, 1, T0 + 7 days);
+
+        // W2 estaciona 9.950 USDt + 49,75 USDt de taxa = 9.999,75 USDt em escrow via submitBid
+        uint256 grossPrice = 9_950 * SCALE;
+        uint256 expectedEscrowed = grossPrice + ((grossPrice * DEFAULT_BUYER_FEE_BPS) / 10_000); // 9_999_750_000
+        uint256 bidId = _submitBid(TestWallets.W2, offerId, grossPrice, T0 + 3 days);
+
+        assertEq(usdt.balanceOf(TestWallets.W2), 10_000 * SCALE - expectedEscrowed);
+        assertEq(market.escrowedBalanceOf(address(usdt), TestWallets.W2), expectedEscrowed);
+
+        // Tentativa de burla: liquidityHolder tenta enviar +1 unidade atômica de USDt para W2 -> BLOQUEADO!
+        vm.prank(liquidityHolder);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IComplianceEngine.ConcentrationLimitExceeded.selector,
+                TestWallets.W2,
+                10_000 * SCALE + 1,
+                10_000 * SCALE,
+                0
+            )
+        );
+        usdt.transfer(TestWallets.W2, 1);
+
+        // W2 cancela a proposta, recupera 100% e zera escrowedBalanceOf
+        vm.prank(TestWallets.W2);
+        market.cancelBid(bidId);
+        assertEq(usdt.balanceOf(TestWallets.W2), 10_000 * SCALE);
+        assertEq(market.escrowedBalanceOf(address(usdt), TestWallets.W2), 0);
+
+        vm.prank(TestWallets.W1);
+        market.cancelOffer(offerId);
+        assertEq(market.escrowedBalanceOf(address(eurt), TestWallets.W1), 0);
+    }
+
+    function test_Regression_AUD01_RevokedAndExpiredRefundsZeroEscrowedBalance() public {
+        uint256 w1EurtBefore = eurt.balanceOf(TestWallets.W1);
+        uint256 w2UsdtBefore = usdt.balanceOf(TestWallets.W2);
+        uint256 buyer2UsdtBefore = usdt.balanceOf(buyer2);
+
+        // Oferta 1 (será expirada com vendedor revogado) + Bid 1 (será reembolsada com comprador revogado)
+        uint256 offer1 = _createW1Offer(20 * SCALE, 20 * SCALE, T0 + 2 days);
+        uint256 bid1 = _submitBid(TestWallets.W2, offer1, 21 * SCALE, T0 + 1 days);
+        uint256 bid2 = _submitBid(buyer2, offer1, 22 * SCALE, T0 + 3 days);
+
+        assertEq(market.escrowedBalanceOf(address(eurt), TestWallets.W1), 20 * SCALE);
+        assertEq(market.escrowedBalanceOf(address(usdt), TestWallets.W2), market.getBid(bid1).totalEscrowed);
+        assertEq(market.escrowedBalanceOf(address(usdt), buyer2), market.getBid(bid2).totalEscrowed);
+
+        // Revoga W1 e W2 e expira KYC de buyer2
+        uint64 buyer2Expiry = T0 + 1 days;
+        vm.startPrank(compliance);
+        registry.revokeIdentity(TestWallets.W1, "REVOKED_SELLER");
+        registry.revokeIdentity(TestWallets.W2, "REVOKED_BUYER");
+        registry.renewKyc(buyer2, buyer2Expiry);
+        vm.stopPrank();
+
+        // Avança após expiração de offer1, bid1 e KYC de buyer2
+        vm.warp(T0 + 2 days);
+
+        // expireOffer devolve EURt ao vendedor revogado e zera escrowedBalanceOf
+        vm.prank(keeper);
+        market.expireOffer(offer1);
+        assertEq(eurt.balanceOf(TestWallets.W1), w1EurtBefore);
+        assertEq(market.escrowedBalanceOf(address(eurt), TestWallets.W1), 0);
+
+        // cancelBid devolve USDt ao comprador revogado e zera escrowedBalanceOf
+        vm.prank(TestWallets.W2);
+        market.cancelBid(bid1);
+        assertEq(usdt.balanceOf(TestWallets.W2), w2UsdtBefore);
+        assertEq(market.escrowedBalanceOf(address(usdt), TestWallets.W2), 0);
+
+        // refundBid devolve USDt ao comprador com KYC expirado e zera escrowedBalanceOf
+        vm.prank(keeper);
+        market.refundBid(bid2);
+        assertEq(usdt.balanceOf(buyer2), buyer2UsdtBefore);
+        assertEq(market.escrowedBalanceOf(address(usdt), buyer2), 0);
+    }
+
+    function test_Regression_AUD06_DisabledPairBlocksSubmitAndAcceptButAllowsSafeExit() public {
+        uint256 w1EurtBefore = eurt.balanceOf(TestWallets.W1);
+        uint256 w2UsdtBefore = usdt.balanceOf(TestWallets.W2);
+
+        uint256 offerId = _createW1Offer(25 * SCALE, 25 * SCALE, T0 + 7 days);
+        uint256 bidId = _submitBid(TestWallets.W2, offerId, 26 * SCALE, T0 + 3 days);
+
+        // Governança desabilita o par EURt/USDt enquanto oferta e proposta estão abertas
+        vm.prank(governance);
+        market.setPairAllowed(address(eurt), address(usdt), false);
+
+        // Novo submitBid na oferta aberta reverte com UnsupportedTokenPair
+        vm.startPrank(buyer2);
+        usdt.approve(address(market), 30 * SCALE);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ISecondaryMarket.UnsupportedTokenPair.selector,
+                address(eurt),
+                address(usdt)
+            )
+        );
+        market.submitBid(offerId, 27 * SCALE, T0 + 3 days);
+        vm.stopPrank();
+
+        // acceptBid na proposta já existente também reverte com UnsupportedTokenPair
+        vm.prank(TestWallets.W1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ISecondaryMarket.UnsupportedTokenPair.selector,
+                address(eurt),
+                address(usdt)
+            )
+        );
+        market.acceptBid(offerId, bidId);
+
+        // Saídas de principal (cancelOffer e refundBid) permanecem 100% livres (zero fundos presos)
+        vm.prank(TestWallets.W1);
+        market.cancelOffer(offerId);
+        assertEq(eurt.balanceOf(TestWallets.W1), w1EurtBefore);
+        assertEq(market.escrowedBalanceOf(address(eurt), TestWallets.W1), 0);
+
+        vm.prank(keeper);
+        market.refundBid(bidId);
+        assertEq(usdt.balanceOf(TestWallets.W2), w2UsdtBefore);
+        assertEq(market.escrowedBalanceOf(address(usdt), TestWallets.W2), 0);
+        assertEq(eurt.balanceOf(address(market)), 0);
+        assertEq(usdt.balanceOf(address(market)), 0);
     }
 }

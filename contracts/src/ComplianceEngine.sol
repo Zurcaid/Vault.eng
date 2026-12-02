@@ -2,11 +2,13 @@
 pragma solidity ^0.8.24;
 
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {IComplianceEngine} from "./interfaces/IComplianceEngine.sol";
 import {IIdentityRegistry} from "./interfaces/IIdentityRegistry.sol";
 import {IRegulatedToken} from "./interfaces/IRegulatedToken.sol";
 import {IReserveAttestation} from "./interfaces/IReserveAttestation.sol";
+import {ISecondaryMarket} from "./interfaces/ISecondaryMarket.sol";
 
 /// @title ComplianceEngine
 /// @notice Motor determinístico de conformidade on-chain com núcleo único de avaliação (`_evaluate`),
@@ -35,6 +37,12 @@ contract ComplianceEngine is AccessControl, IComplianceEngine {
 
     /// @dev Contratos de escrow autorizados como remetente (exclusivamente SecondaryMarket).
     mapping(address => bool) private _escrowContract;
+
+    /// @dev Lista iterável enxuta dos contratos de escrow ativos para contabilização de saldo em custódia.
+    address[] private _escrowList;
+
+    /// @dev Índice 1-based em `_escrowList` (0 = ausente) para remoção O(1) via swap-and-pop sem duplicatas.
+    mapping(address => uint256) private _escrowIndexPlusOne;
 
     /// @dev Parâmetros da avaliação agrupados em memória para manter a stack rasa sem depender de via-ir.
     struct EvalRequest {
@@ -257,7 +265,22 @@ contract ComplianceEngine is AccessControl, IComplianceEngine {
             revert EmptyReason();
         }
 
+        bool prev = _escrowContract[account];
         _escrowContract[account] = isEscrow;
+        if (isEscrow && !prev) {
+            _escrowList.push(account);
+            _escrowIndexPlusOne[account] = _escrowList.length;
+        } else if (!isEscrow && prev) {
+            uint256 idx = _escrowIndexPlusOne[account] - 1;
+            uint256 lastIdx = _escrowList.length - 1;
+            if (idx != lastIdx) {
+                address moved = _escrowList[lastIdx];
+                _escrowList[idx] = moved;
+                _escrowIndexPlusOne[moved] = idx + 1;
+            }
+            _escrowList.pop();
+            delete _escrowIndexPlusOne[account];
+        }
         emit EscrowContractUpdated(account, isEscrow, reason, msg.sender, SafeCast.toUint64(block.timestamp));
     }
 
@@ -413,24 +436,102 @@ contract ComplianceEngine is AccessControl, IComplianceEngine {
             }
         }
 
-        // 4 (Código 12 / 0x0800): Limite de Concentração por Carteira
+        // 4 (Código 12 / 0x0800): Limite de Concentração por Carteira (inclui saldo em escrow)
         if (!req.isSelfTransfer && (!req.isMint || enforceConcentrationOnMint)) {
-            IRegulatedToken regToken = IRegulatedToken(req.token);
-            uint256 currentSupply = regToken.totalSupply();
-            uint256 supplyBase = req.isMint ? (currentSupply + req.amount) : currentSupply;
-            uint256 maxBal = (supplyBase * maxConcentrationBps) / BPS_DENOMINATOR;
-            uint256 currentBalance = regToken.balanceOf(req.to);
-            uint256 maxAllowed = currentBalance < maxBal ? (maxBal - currentBalance) : 0;
-            uint256 projected = currentBalance + req.amount;
-
-            ctx.maxBalance = maxBal;
-            ctx.projectedBalance = projected;
-            ctx.diagnosis.maxAllowedAmount = maxAllowed;
-
-            if (projected > maxBal) {
-                ctx.diagnosis.failureMask |= uint16(1 << 11);
-            }
+            _evaluateConcentration(req, ctx);
         }
+    }
+
+    function _evaluateConcentration(
+        EvalRequest memory req,
+        EvaluationContext memory ctx
+    ) private view {
+        IRegulatedToken regToken = IRegulatedToken(req.token);
+        uint256 currentSupply = regToken.totalSupply();
+        uint256 currentBalance = regToken.balanceOf(req.to);
+        uint256 escrowedBalance = _escrowedBalanceOf(req.token, req.to);
+        uint256 effectiveBalance = currentBalance <= type(uint256).max - escrowedBalance
+            ? (currentBalance + escrowedBalance)
+            : type(uint256).max;
+
+        uint256 maxBal;
+        uint256 maxAllowed;
+
+        if (req.isMint) {
+            uint256 saturatedSupply = req.amount <= type(uint256).max - currentSupply
+                ? (currentSupply + req.amount)
+                : type(uint256).max;
+            maxBal = Math.mulDiv(saturatedSupply, maxConcentrationBps, BPS_DENOMINATOR);
+            maxAllowed = _computeMintMaxAllowed(currentSupply, effectiveBalance, maxConcentrationBps);
+        } else {
+            maxBal = Math.mulDiv(currentSupply, maxConcentrationBps, BPS_DENOMINATOR);
+            maxAllowed = effectiveBalance < maxBal ? (maxBal - effectiveBalance) : 0;
+        }
+
+        uint256 projected = req.amount <= type(uint256).max - effectiveBalance
+            ? (effectiveBalance + req.amount)
+            : type(uint256).max;
+
+        ctx.maxBalance = maxBal;
+        ctx.projectedBalance = projected;
+        ctx.diagnosis.maxAllowedAmount = maxAllowed;
+
+        if (req.amount > maxAllowed) {
+            ctx.diagnosis.failureMask |= uint16(1 << 11);
+        }
+    }
+
+    function _escrowedBalanceOf(address token, address account) internal view returns (uint256 total) {
+        uint256 len = _escrowList.length;
+        for (uint256 i = 0; i < len; ++i) {
+            address escrow = _escrowList[i];
+            if (escrow.code.length == 0) {
+                continue;
+            }
+            // Lista enxuta gerenciada por GOVERNANCE_ROLE (tipicamente 1 contrato SecondaryMarket) com try/catch seguro.
+            // forge-lint: disable-next-line(calls-loop)
+            try ISecondaryMarket(escrow).escrowedBalanceOf(token, account) returns (uint256 bal) {
+                total = bal <= type(uint256).max - total ? (total + bal) : type(uint256).max;
+            } catch {}
+        }
+    }
+
+    /// @dev Resolve exatamente `B + x <= floor((S + x) * bps / D)` para `mint` com concentração ativa, sem overflow.
+    function _computeMintMaxAllowed(
+        uint256 currentSupply,
+        uint256 effectiveBalance,
+        uint16 bps
+    ) private pure returns (uint256) {
+        if (bps == BPS_DENOMINATOR) {
+            return type(uint256).max;
+        }
+
+        uint256 denom = uint256(BPS_DENOMINATOR) - uint256(bps);
+        if (
+            currentSupply <= type(uint256).max / BPS_DENOMINATOR &&
+            effectiveBalance <= type(uint256).max / BPS_DENOMINATOR
+        ) {
+            uint256 rhs = currentSupply * uint256(bps);
+            uint256 lhs = effectiveBalance * uint256(BPS_DENOMINATOR);
+            if (rhs <= lhs) {
+                return 0;
+            }
+            return (rhs - lhs) / denom;
+        }
+
+        uint256 m0 = Math.mulDiv(currentSupply, bps, BPS_DENOMINATOR);
+        if (effectiveBalance > m0) {
+            return 0;
+        }
+        uint256 delta = m0 - effectiveBalance;
+        uint256 r = mulmod(currentSupply, bps, BPS_DENOMINATOR);
+        if (delta > Math.mulDiv(type(uint256).max, denom, BPS_DENOMINATOR)) {
+            return type(uint256).max;
+        }
+        uint256 q = Math.mulDiv(delta, BPS_DENOMINATOR, denom);
+        uint256 rem = mulmod(delta, BPS_DENOMINATOR, denom);
+        uint256 carry = (rem + r) / denom;
+        return q <= type(uint256).max - carry ? (q + carry) : type(uint256).max;
     }
 
     function _evaluateReserveAttestation(
@@ -443,8 +544,10 @@ contract ComplianceEngine is AccessControl, IComplianceEngine {
             return;
         }
 
-        uint256 requestedSupply = regToken.totalSupply() + req.amount;
-        if (!att.isReserveValid(req.token, requestedSupply)) {
+        uint256 currentSupply = regToken.totalSupply();
+        bool supplyOverflow = req.amount > type(uint256).max - currentSupply;
+        uint256 requestedSupply = supplyOverflow ? type(uint256).max : (currentSupply + req.amount);
+        if (supplyOverflow || !att.isReserveValid(req.token, requestedSupply)) {
             IReserveAttestation.ReserveReport memory report = att.getLatestAttestation(req.token);
             ctx.diagnosis.failureMask |= uint16(1 << 12);
             ctx.requestedSupply = requestedSupply;

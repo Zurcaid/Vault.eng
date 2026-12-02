@@ -27,9 +27,20 @@ contract WrongErc165Contract is ERC165 {
     }
 }
 
-/// @dev Mock de `IReserveAttestation` para testar acoplamento, bloqueio (código 13) e desacoplamento no `RegulatedToken`.
-contract MockReserveAttestationToken is IReserveAttestation {
+/// @dev Contrato malicioso que retorna `true` para qualquer interface (incluindo `0xffffffff`), violando EIP-165.
+contract SpoofedErc165Contract {
+    function supportsInterface(bytes4) external pure returns (bool) {
+        return true;
+    }
+}
+
+/// @dev Mock de `IReserveAttestation` (com suporte ERC-165) para testar acoplamento, bloqueio (código 13) e desacoplamento no `RegulatedToken`.
+contract MockReserveAttestationToken is ERC165, IReserveAttestation {
     mapping(address => ReserveReport) private _reports;
+
+    function supportsInterface(bytes4 interfaceId) public view override returns (bool) {
+        return interfaceId == type(IReserveAttestation).interfaceId || super.supportsInterface(interfaceId);
+    }
 
     function attestReserve(
         address token,
@@ -216,6 +227,13 @@ contract RegulatedTokenTest is Test {
             abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, address(wrong))
         );
         new RegulatedToken("T", "T", admin, issuer, governance, address(wrong));
+
+        // Contrato que viola EIP-165 retornando true para 0xffffffff rejeitado por ERC165Checker
+        SpoofedErc165Contract spoofed = new SpoofedErc165Contract();
+        vm.expectRevert(
+            abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, address(spoofed))
+        );
+        new RegulatedToken("T", "T", admin, issuer, governance, address(spoofed));
     }
 
     // -------------------------------------------------------------------------
@@ -680,6 +698,13 @@ contract RegulatedTokenTest is Test {
         );
         eurt.setComplianceEngine(address(wrong), "WRONG_ERC165");
 
+        // Contrato que retorna true para 0xffffffff (spoofed EIP-165) rejeitado por ERC165Checker
+        SpoofedErc165Contract spoofed = new SpoofedErc165Contract();
+        vm.expectRevert(
+            abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, address(spoofed))
+        );
+        eurt.setComplianceEngine(address(spoofed), "SPOOFED_ERC165");
+
         // Upgrade válido v1 -> v2
         uint256 w1BalBefore = eurt.balanceOf(TestWallets.W1);
         uint256 w8BalBefore = eurt.balanceOf(TestWallets.W8);
@@ -733,6 +758,24 @@ contract RegulatedTokenTest is Test {
             abi.encodeWithSelector(IRegulatedToken.InvalidReserveAttestation.selector, unauthorized)
         );
         eurt.setReserveAttestation(unauthorized, "EOA_NOT_ALLOWED");
+
+        // Contrato existente que não implementa IReserveAttestation (ex.: IdentityRegistry) rejeitado
+        vm.expectRevert(
+            abi.encodeWithSelector(IRegulatedToken.InvalidReserveAttestation.selector, address(registry))
+        );
+        eurt.setReserveAttestation(address(registry), "WRONG_CONTRACT_IDENTITY_REGISTRY");
+
+        NonErc165Contract nonErc165 = new NonErc165Contract();
+        vm.expectRevert(
+            abi.encodeWithSelector(IRegulatedToken.InvalidReserveAttestation.selector, address(nonErc165))
+        );
+        eurt.setReserveAttestation(address(nonErc165), "NO_ERC165_ATTESTATION");
+
+        SpoofedErc165Contract spoofedAtt = new SpoofedErc165Contract();
+        vm.expectRevert(
+            abi.encodeWithSelector(IRegulatedToken.InvalidReserveAttestation.selector, address(spoofedAtt))
+        );
+        eurt.setReserveAttestation(address(spoofedAtt), "SPOOFED_ERC165_ATTESTATION");
 
         // Conecta atestação
         vm.expectEmit(true, true, false, true);

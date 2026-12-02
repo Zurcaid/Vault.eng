@@ -5,6 +5,7 @@ import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 import {IRegulatedToken} from "./interfaces/IRegulatedToken.sol";
@@ -49,6 +50,7 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
     mapping(uint256 => Bid) private _bids;
     mapping(uint256 => bool) private _bidRefunded;
     mapping(address => mapping(address => bool)) private _allowedPairs;
+    mapping(address => mapping(address => uint256)) private _escrowedBalance;
 
     /// @notice Inicializa o mercado secundário com papéis segregados e parâmetros iniciais de spread.
     /// @param admin Titular de `DEFAULT_ADMIN_ROLE`.
@@ -133,6 +135,7 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
             expiresAt: expiresAt,
             status: OfferStatus.OPEN
         });
+        _escrowedBalance[baseToken][msg.sender] += baseAmount;
 
         IERC20(baseToken).safeTransferFrom(msg.sender, address(this), baseAmount);
 
@@ -153,6 +156,7 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
         }
 
         offer.status = OfferStatus.CANCELLED;
+        _escrowedBalance[offer.baseToken][offer.seller] -= offer.baseAmount;
 
         IERC20(offer.baseToken).safeTransfer(offer.seller, offer.baseAmount);
 
@@ -174,6 +178,7 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
         }
 
         offer.status = OfferStatus.EXPIRED;
+        _escrowedBalance[offer.baseToken][offer.seller] -= offer.baseAmount;
 
         IERC20(offer.baseToken).safeTransfer(offer.seller, offer.baseAmount);
 
@@ -196,6 +201,9 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
         }
         if (offer.status != OfferStatus.OPEN) {
             revert OfferNotOpen(offerId, offer.status);
+        }
+        if (!_allowedPairs[offer.baseToken][offer.quoteToken]) {
+            revert UnsupportedTokenPair(offer.baseToken, offer.quoteToken);
         }
         uint64 nowTs = SafeCast.toUint64(block.timestamp);
         if (nowTs >= offer.expiresAt) {
@@ -229,6 +237,7 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
             expiresAt: expiresAt,
             status: BidStatus.OPEN
         });
+        _escrowedBalance[offer.quoteToken][msg.sender] += totalEscrowed;
 
         IERC20(offer.quoteToken).safeTransferFrom(msg.sender, address(this), totalEscrowed);
 
@@ -248,10 +257,11 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
             revert UnauthorizedMarketAction(msg.sender, bid.buyer);
         }
 
+        Offer storage offer = _offers[bid.offerId];
         bid.status = BidStatus.CANCELLED;
         _bidRefunded[bidId] = true;
+        _escrowedBalance[offer.quoteToken][bid.buyer] -= bid.totalEscrowed;
 
-        Offer storage offer = _offers[bid.offerId];
         IERC20(offer.quoteToken).safeTransfer(bid.buyer, bid.totalEscrowed);
 
         uint64 nowTs = SafeCast.toUint64(block.timestamp);
@@ -304,6 +314,7 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
         // Caso bid.status == BidStatus.REJECTED (ou EXPIRED ainda não reembolsado): mantém o estado atual.
 
         _bidRefunded[bidId] = true;
+        _escrowedBalance[offer.quoteToken][bid.buyer] -= bid.totalEscrowed;
 
         IERC20(offer.quoteToken).safeTransfer(bid.buyer, bid.totalEscrowed);
 
@@ -322,6 +333,9 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
         }
         if (offer.status != OfferStatus.OPEN) {
             revert OfferNotOpen(offerId, offer.status);
+        }
+        if (!_allowedPairs[offer.baseToken][offer.quoteToken]) {
+            revert UnsupportedTokenPair(offer.baseToken, offer.quoteToken);
         }
         uint64 nowTs = SafeCast.toUint64(block.timestamp);
         if (nowTs >= offer.expiresAt) {
@@ -368,6 +382,8 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
         offer.status = OfferStatus.SETTLED;
         bid.status = BidStatus.ACCEPTED;
         _bidRefunded[bidId] = true;
+        _escrowedBalance[offer.baseToken][offer.seller] -= offer.baseAmount;
+        _escrowedBalance[offer.quoteToken][bid.buyer] -= bid.totalEscrowed;
 
         // Interactions (DvP atômico: sellerNet + platformFee == bid.totalEscrowed)
         IERC20(offer.baseToken).safeTransfer(bid.buyer, offer.baseAmount);
@@ -416,22 +432,26 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
             revert ZeroAmount();
         }
 
-        e.referenceValue = (baseAmount * referencePricePerUnit) / TOKEN_SCALE;
+        e.referenceValue = Math.mulDiv(baseAmount, referencePricePerUnit, TOKEN_SCALE);
         e.earlyExitPenaltyBps = calculateEarlyExitPenaltyBps(remainingSecondsToMaturity);
 
-        uint256 penaltyAmount = (e.referenceValue * e.earlyExitPenaltyBps) / BPS_DENOMINATOR;
+        uint256 penaltyAmount = Math.mulDiv(e.referenceValue, e.earlyExitPenaltyBps, BPS_DENOMINATOR);
         e.directRedemptionNet = e.referenceValue - penaltyAmount;
 
-        e.primaryTotalCost = e.referenceValue + ((e.referenceValue * _primaryFeeBps) / BPS_DENOMINATOR);
+        e.primaryTotalCost = e.referenceValue + Math.mulDiv(e.referenceValue, _primaryFeeBps, BPS_DENOMINATOR);
 
         uint256 denom = uint256(BPS_DENOMINATOR) - uint256(_sellerFeeBps);
-        e.sellerFloorPrice = (e.directRedemptionNet * BPS_DENOMINATOR + denom - 1) / denom;
+        e.sellerFloorPrice = Math.mulDiv(e.directRedemptionNet, BPS_DENOMINATOR, denom, Math.Rounding.Ceil);
 
-        e.buyerCeilingPrice =
-            (e.primaryTotalCost * BPS_DENOMINATOR) / (uint256(BPS_DENOMINATOR) + uint256(_buyerFeeBps));
+        e.buyerCeilingPrice = Math.mulDiv(
+            e.primaryTotalCost,
+            BPS_DENOMINATOR,
+            uint256(BPS_DENOMINATOR) + uint256(_buyerFeeBps),
+            Math.Rounding.Floor
+        );
 
-        e.sellerFee = (proposedGrossTotal * _sellerFeeBps) / BPS_DENOMINATOR;
-        e.buyerFee = (proposedGrossTotal * _buyerFeeBps) / BPS_DENOMINATOR;
+        e.sellerFee = Math.mulDiv(proposedGrossTotal, _sellerFeeBps, BPS_DENOMINATOR);
+        e.buyerFee = Math.mulDiv(proposedGrossTotal, _buyerFeeBps, BPS_DENOMINATOR);
         e.platformTotalFee = e.sellerFee + e.buyerFee;
 
         e.sellerNetProceeds = proposedGrossTotal - e.sellerFee;
@@ -466,6 +486,11 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
     /// @inheritdoc ISecondaryMarket
     function isPairAllowed(address baseToken, address quoteToken) external view override returns (bool) {
         return _allowedPairs[baseToken][quoteToken];
+    }
+
+    /// @inheritdoc ISecondaryMarket
+    function escrowedBalanceOf(address token, address account) external view override returns (uint256) {
+        return _escrowedBalance[token][account];
     }
 
     /// @inheritdoc ISecondaryMarket

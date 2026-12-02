@@ -177,7 +177,8 @@ Conforme previsto na arquitetura do projeto, o `RegulatedToken` nasce preparado 
    - `IReserveAttestation public reserveAttestation = IReserveAttestation(address(0));`
    - Enquanto `address(reserveAttestation) == address(0)`, a Regra 5 (`RESERVE_ATTESTATION_INVALID`, código `13`) é inativa e `mint()` valida normalmente `to` no `ComplianceEngine`.
 2. **Ativação Futura (Fase 8):**
-   - Implanta-se o contrato `ReserveAttestation` (que armazena `attestedReserve`, `attestedAt`, `validUntil`, `auditor` e `reportHash` por token).
+   - Implanta-se o contrato concreto `ReserveAttestation` (que armazena `attestedReserve`, `attestedAt`, `validUntil`, `auditor` e `reportHash` por token).
+   - **Requisito obrigatório de interface (ERC-165):** O contrato `ReserveAttestation` da Fase 8 **deve implementar `ERC165`** (ex.: herdando `ERC165` ou `AccessControl`) e retornar `true` em `supportsInterface(type(IReserveAttestation).interfaceId)`. `RegulatedToken.setReserveAttestation()` valida esse suporte via `ERC165Checker.supportsInterface`, rejeitando EOAs ou contratos incompatíveis com `InvalidReserveAttestation(candidate)` antes de alterar o ponteiro.
    - `GOVERNANCE_ROLE` chama `token.setReserveAttestation(attestationAddress, "Enable PoR v1")`, emitindo `ReserveAttestationUpdated`.
 3. **Enforcement Automático no `mint`:**
    - Toda tentativa de emissão (`from == address(0)`) consulta `reserveAttestation.isReserveValid(address(this), totalSupply() + amount)`.

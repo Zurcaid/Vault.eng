@@ -323,7 +323,9 @@ export const COMPLIANCE_ERROR_CATALOG: Readonly<
     ruleName: "Regra 1C — Expiração Automática do Remetente",
     titlePtBr: "Cadastro do remetente expirado",
     buildMessage: (d) =>
-      `A validade do seu cadastro de verificação expirou automaticamente há ${formatDurationPtBr(d.kycExpiredSinceSeconds)}.`,
+      d.kycExpiredSinceSeconds === 0n
+        ? "A validade do seu cadastro de verificação expirou automaticamente agora mesmo (menos de 1 minuto)."
+        : `A validade do seu cadastro de verificação expirou automaticamente há ${formatDurationPtBr(d.kycExpiredSinceSeconds)}.`,
     buildAction: () =>
       "Renove sua verificação cadastral junto ao compliance para reativar transferências.",
   },
@@ -362,11 +364,10 @@ export const COMPLIANCE_ERROR_CATALOG: Readonly<
     ruleName: "Regra 1F — Expiração Automática do Destinatário",
     titlePtBr: "Cadastro do destinatário expirado",
     buildMessage: (d) => {
-      const elapsed =
-        d.recipientKycExpiredSinceSeconds !== undefined &&
-        d.recipientKycExpiredSinceSeconds > 0n
-          ? d.recipientKycExpiredSinceSeconds
-          : d.kycExpiredSinceSeconds;
+      const elapsed = d.recipientKycExpiredSinceSeconds ?? d.kycExpiredSinceSeconds;
+      if (elapsed === 0n) {
+        return "A validade do cadastro da carteira de destino expirou agora mesmo (menos de 1 minuto).";
+      }
       return `A validade do cadastro da carteira de destino expirou há ${formatDurationPtBr(elapsed)}.`;
     },
     buildAction: () =>

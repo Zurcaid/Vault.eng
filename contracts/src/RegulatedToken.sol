@@ -5,7 +5,7 @@ import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
-import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
+import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 import {IComplianceEngine} from "./interfaces/IComplianceEngine.sol";
@@ -145,7 +145,10 @@ contract RegulatedToken is ERC20, Pausable, AccessControl, IRegulatedToken {
         if (bytes(reason).length == 0) {
             revert EmptyReason();
         }
-        if (newAttestation != address(0) && newAttestation.code.length == 0) {
+        if (
+            newAttestation != address(0) &&
+            !ERC165Checker.supportsInterface(newAttestation, type(IReserveAttestation).interfaceId)
+        ) {
             revert InvalidReserveAttestation(newAttestation);
         }
 
@@ -171,17 +174,11 @@ contract RegulatedToken is ERC20, Pausable, AccessControl, IRegulatedToken {
         super._update(from, to, value);
     }
 
-    /// @dev Valida que o candidato é um contrato que declara suporte ERC-165 a `IComplianceEngine`.
+    /// @dev Valida que o candidato é um contrato que cumpre EIP-165 (`0x01ffc9a7`, `0xffffffff`) e declara suporte a `IComplianceEngine`.
     function _isValidComplianceEngine(address candidate) private view returns (bool) {
-        if (candidate == address(0) || candidate.code.length == 0) {
+        if (candidate == address(0)) {
             return false;
         }
-        try IERC165(candidate).supportsInterface(type(IComplianceEngine).interfaceId) returns (
-            bool supported
-        ) {
-            return supported;
-        } catch {
-            return false;
-        }
+        return ERC165Checker.supportsInterface(candidate, type(IComplianceEngine).interfaceId);
     }
 }

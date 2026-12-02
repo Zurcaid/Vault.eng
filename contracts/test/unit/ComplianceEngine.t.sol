@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test, Vm} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {ERC165} from "@openzeppelin/contracts/utils/introspection/ERC165.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
 import {IdentityRegistry} from "../../src/IdentityRegistry.sol";
@@ -12,9 +13,13 @@ import {IComplianceEngine} from "../../src/interfaces/IComplianceEngine.sol";
 import {IReserveAttestation} from "../../src/interfaces/IReserveAttestation.sol";
 import {TestWallets} from "../../script/TestWallets.sol";
 
-/// @dev Mock de Prova de Lastro (`IReserveAttestation`) para testes unitários da Regra 5 (código 13) e M6.
-contract MockReserveAttestationEngine is IReserveAttestation {
+/// @dev Mock de Prova de Lastro (`IReserveAttestation` + ERC-165) para testes unitários da Regra 5 (código 13) e M6.
+contract MockReserveAttestationEngine is ERC165, IReserveAttestation {
     mapping(address => ReserveReport) private _reports;
+
+    function supportsInterface(bytes4 interfaceId) public view override returns (bool) {
+        return interfaceId == type(IReserveAttestation).interfaceId || super.supportsInterface(interfaceId);
+    }
 
     function attestReserve(
         address token,
@@ -582,8 +587,8 @@ contract ComplianceEngineTest is Test {
             engine.simulateTransfer(address(eurt), address(0), TestWallets.W8, 500 * SCALE);
         assertTrue(dOff.allowed);
 
-        // Ativa enforceConcentrationOnMint: supplyBase = 10_000 + 500 = 10_500 -> maxBal = 2_100
-        // W8 tem 1_680 -> projected = 2_180 > 2_100 (maxAllowed = 420)
+        // Ativa enforceConcentrationOnMint:
+        // S = 10_000, B = 1_680, bps = 2000 -> x_max = (10_000 * 2000 - 1_680 * 10_000) / 8_000 = 400 EURt
         vm.expectEmit(true, false, false, true);
         emit IComplianceEngine.MintConcentrationPolicyUpdated(true, governance, T0);
         vm.prank(governance);
@@ -594,7 +599,98 @@ contract ComplianceEngineTest is Test {
         assertFalse(dOn.allowed);
         assertEq(dOn.primaryCode, 12);
         assertEq(dOn.failureMask, 0x0800);
-        assertEq(dOn.maxAllowedAmount, 420 * SCALE);
+        assertEq(dOn.maxAllowedAmount, 400 * SCALE);
+
+        // Fronteira exata: emitir exatamente maxAllowedAmount (400 EURt) passa!
+        IComplianceEngine.ComplianceDiagnosis memory dExact =
+            engine.simulateTransfer(address(eurt), address(0), TestWallets.W8, 400 * SCALE);
+        assertTrue(dExact.allowed);
+        assertEq(dExact.primaryCode, 0);
+        assertEq(dExact.failureMask, 0);
+        assertEq(dExact.maxAllowedAmount, 400 * SCALE);
+
+        // +1 unidade atômica acima (400,000001 EURt) falha com código 12 e maxAllowedAmount == 400 EURt
+        IComplianceEngine.ComplianceDiagnosis memory dOver =
+            engine.simulateTransfer(address(eurt), address(0), TestWallets.W8, 400 * SCALE + 1);
+        assertFalse(dOver.allowed);
+        assertEq(dOver.primaryCode, 12);
+        assertEq(dOver.failureMask, 0x0800);
+        assertEq(dOver.maxAllowedAmount, 400 * SCALE);
+
+        // Executa o mint exato de 400 EURt on-chain e verifica sucesso (1_680 + 400 = 2_080 == 20% de 10_400)
+        vm.prank(issuer);
+        eurt.mint(TestWallets.W8, 400 * SCALE);
+        assertEq(eurt.balanceOf(TestWallets.W8), 2_080 * SCALE);
+        assertEq(eurt.totalSupply(), 10_400 * SCALE);
+    }
+
+    function test_EnforceConcentrationOnMint_ZeroTotalSupplyReturnsZeroMaxAllowed() public {
+        RegulatedToken freshToken = new RegulatedToken(
+            "Libra Tokenizada Ficticia",
+            "GBPt",
+            admin,
+            issuer,
+            governance,
+            address(engine)
+        );
+        assertEq(freshToken.totalSupply(), 0);
+
+        vm.prank(governance);
+        engine.setEnforceConcentrationOnMint(true);
+
+        // Com totalSupply == 0 e bps == 2000 (< 10_000), nenhum mint satisfaz concentração e maxAllowedAmount == 0
+        IComplianceEngine.ComplianceDiagnosis memory d =
+            engine.simulateTransfer(address(freshToken), address(0), TestWallets.W2, 100 * SCALE);
+        assertFalse(d.allowed);
+        assertEq(d.primaryCode, 12);
+        assertEq(d.failureMask, 0x0800);
+        assertEq(d.maxAllowedAmount, 0);
+
+        vm.prank(issuer);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IComplianceEngine.ConcentrationLimitExceeded.selector,
+                TestWallets.W2,
+                100 * SCALE,
+                20 * SCALE,
+                0
+            )
+        );
+        freshToken.mint(TestWallets.W2, 100 * SCALE);
+    }
+
+    function test_SimulateTransfer_ExtremeMaxUint256NeverRevertsWithPanic() public {
+        // 1) P2P com amount == type(uint256).max -> código 12 sem Panic(0x11)
+        IComplianceEngine.ComplianceDiagnosis memory dP2p =
+            engine.simulateTransfer(address(eurt), TestWallets.W1, TestWallets.W2, type(uint256).max);
+        assertFalse(dP2p.allowed);
+        assertEq(dP2p.primaryCode, 12);
+        assertEq(dP2p.failureMask, 0x0800);
+        assertEq(dP2p.maxAllowedAmount, 1_900 * SCALE);
+
+        // 2) Mint com enforceConcentrationOnMint == true e reserveAttestation ativa -> bits 12 | 13 sem Panic(0x11)
+        attestation.attestReserve(address(eurt), 50_000 * SCALE, T0 + 1 days, keccak256("POR_EXTREME"));
+        vm.startPrank(governance);
+        eurt.setReserveAttestation(address(attestation), "ENABLE_POR_EXTREME");
+        engine.setEnforceConcentrationOnMint(true);
+        vm.stopPrank();
+
+        IComplianceEngine.ComplianceDiagnosis memory dMintBoth =
+            engine.simulateTransfer(address(eurt), address(0), TestWallets.W8, type(uint256).max);
+        assertFalse(dMintBoth.allowed);
+        assertEq(dMintBoth.primaryCode, 12);
+        assertEq(dMintBoth.failureMask, 0x1800); // códigos 12 e 13 simultâneos
+        assertEq(dMintBoth.maxAllowedAmount, 400 * SCALE);
+
+        // 3) Mint com enforceConcentrationOnMint == false e reserveAttestation ativa -> código 13 sem Panic(0x11)
+        vm.prank(governance);
+        engine.setEnforceConcentrationOnMint(false);
+
+        IComplianceEngine.ComplianceDiagnosis memory dMintPor =
+            engine.simulateTransfer(address(eurt), address(0), TestWallets.W2, type(uint256).max);
+        assertFalse(dMintPor.allowed);
+        assertEq(dMintPor.primaryCode, 13);
+        assertEq(dMintPor.failureMask, 0x1000);
     }
 
     // -------------------------------------------------------------------------

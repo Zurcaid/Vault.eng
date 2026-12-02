@@ -106,6 +106,30 @@ export const ISecondaryMarketAbi = [
   },
   {
     "type": "function",
+    "name": "escrowedBalanceOf",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "evaluateProposalEconomics",
     "inputs": [
       {

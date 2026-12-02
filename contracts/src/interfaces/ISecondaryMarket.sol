@@ -217,6 +217,9 @@ interface ISecondaryMarket {
     function getBid(uint256 bidId) external view returns (Bid memory);
     function isPairAllowed(address baseToken, address quoteToken) external view returns (bool);
 
+    /// @notice Retorna o saldo total de `token` atualmente retido em escrow em nome de `account`.
+    function escrowedBalanceOf(address token, address account) external view returns (uint256);
+
     function getFeeConfig()
         external
         view
