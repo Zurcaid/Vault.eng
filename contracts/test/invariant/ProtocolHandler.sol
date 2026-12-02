@@ -61,6 +61,7 @@ contract ProtocolHandler is Test {
 
     bool public ghostViolationWhilePaused;
     bool public ghostViolationIneligibleAcquisition;
+    bool public ghostViolationIneligibleSender;
     bool public ghostViolationDuringLockup;
     bool public ghostViolationConcentrationAcquired;
     bool public ghostViolationDvPConservation;
@@ -70,7 +71,6 @@ contract ProtocolHandler is Test {
     // Call Counters (Comprovação de cobertura efetiva dos fluxos)
     // -------------------------------------------------------------------------
 
-    uint256 public ghostTotalActCalls;
     uint256 public ghostCallsTransfer;
     uint256 public ghostCallsTransferFrom;
     uint256 public ghostCallsMint;
@@ -149,7 +149,6 @@ contract ProtocolHandler is Test {
 
     /// @notice Ação 1: Transferência direta (`transfer`) entre atores.
     function actTransfer(uint8 tokenSeed, uint8 fromSeed, uint8 toSeed, uint256 rawAmount) external {
-        ghostTotalActCalls++;
         RegulatedToken token = _pickToken(tokenSeed);
         address from = (fromSeed % 5 < 3)
             ? _pickEligibleSender(token, fromSeed)
@@ -158,10 +157,10 @@ contract ProtocolHandler is Test {
             ? _pickEligibleRecipient(toSeed, from)
             : actors[toSeed % actors.length];
 
-        uint256 fromBal = token.balanceOf(from);
-        uint256 amount = _chooseTransferAmount(fromBal, rawAmount);
+        uint256 amount = _chooseTransferAmount(token.balanceOf(from), rawAmount);
 
         bool pausedBefore = token.paused();
+        bool fromEligibleBefore = _isWalletEligibleToReceive(from);
         bool toEligibleBefore = _isWalletEligibleToReceive(to);
         bool fromLockupBefore = _isInLockup(from);
         uint256 toEffBefore = _effectiveBalance(token, to);
@@ -172,6 +171,9 @@ contract ProtocolHandler is Test {
                 ghostCallsTransfer++;
                 if (pausedBefore) {
                     ghostViolationWhilePaused = true;
+                }
+                if (!fromEligibleBefore && !engine.isEscrowContract(from)) {
+                    ghostViolationIneligibleSender = true;
                 }
                 if (fromLockupBefore) {
                     ghostViolationDuringLockup = true;
@@ -194,7 +196,6 @@ contract ProtocolHandler is Test {
         uint8 toSeed,
         uint256 rawAmount
     ) external {
-        ghostTotalActCalls++;
         RegulatedToken token = _pickToken(tokenSeed);
         address owner = (ownerSeed % 5 < 3)
             ? _pickEligibleSender(token, ownerSeed)
@@ -204,13 +205,13 @@ contract ProtocolHandler is Test {
             ? _pickEligibleRecipient(toSeed, owner)
             : actors[toSeed % actors.length];
 
-        uint256 ownerBal = token.balanceOf(owner);
-        uint256 amount = _chooseTransferAmount(ownerBal, rawAmount);
+        uint256 amount = _chooseTransferAmount(token.balanceOf(owner), rawAmount);
 
         vm.prank(owner);
         token.approve(spender, amount);
 
         bool pausedBefore = token.paused();
+        bool ownerEligibleBefore = _isWalletEligibleToReceive(owner);
         bool toEligibleBefore = _isWalletEligibleToReceive(to);
         bool ownerLockupBefore = _isInLockup(owner);
         uint256 toEffBefore = _effectiveBalance(token, to);
@@ -221,6 +222,9 @@ contract ProtocolHandler is Test {
                 ghostCallsTransferFrom++;
                 if (pausedBefore) {
                     ghostViolationWhilePaused = true;
+                }
+                if (!ownerEligibleBefore && !engine.isEscrowContract(owner)) {
+                    ghostViolationIneligibleSender = true;
                 }
                 if (ownerLockupBefore) {
                     ghostViolationDuringLockup = true;
@@ -277,6 +281,7 @@ contract ProtocolHandler is Test {
         uint256 amount = bound(rawAmount, 1, maxBurn);
 
         bool pausedBefore = token.paused();
+        bool fromEligibleBefore = _isWalletEligibleToReceive(from);
         bool fromLockupBefore = _isInLockup(from);
 
         vm.prank(issuer);
@@ -289,6 +294,9 @@ contract ProtocolHandler is Test {
             }
             if (pausedBefore) {
                 ghostViolationWhilePaused = true;
+            }
+            if (!fromEligibleBefore) {
+                ghostViolationIneligibleSender = true;
             }
             if (fromLockupBefore) {
                 ghostViolationDuringLockup = true;
@@ -303,7 +311,6 @@ contract ProtocolHandler is Test {
         uint256 rawMinPrice,
         uint64 rawDuration
     ) external {
-        ghostTotalActCalls++;
         address seller = (sellerSeed % 4 != 0)
             ? _pickEligibleSender(eurt, sellerSeed)
             : actors[sellerSeed % actors.length];
@@ -332,6 +339,7 @@ contract ProtocolHandler is Test {
         eurt.approve(address(market), baseAmount);
 
         bool pausedBefore = eurt.paused();
+        bool sellerEligibleBefore = _isWalletEligibleToReceive(seller);
         bool sellerLockupBefore = _isInLockup(seller);
 
         vm.prank(seller);
@@ -344,6 +352,9 @@ contract ProtocolHandler is Test {
 
             if (pausedBefore) {
                 ghostViolationWhilePaused = true;
+            }
+            if (!sellerEligibleBefore) {
+                ghostViolationIneligibleSender = true;
             }
             if (sellerLockupBefore) {
                 ghostViolationDuringLockup = true;
@@ -396,7 +407,6 @@ contract ProtocolHandler is Test {
         uint256 rawPrice,
         uint64 rawDuration
     ) external {
-        ghostTotalActCalls++;
         if (ghostOfferIds.length == 0) return;
 
         uint256 offerId = _pickOfferId(offerSeed, (offerSeed % 5) != 0);
@@ -439,6 +449,7 @@ contract ProtocolHandler is Test {
         usdt.approve(address(market), totalNeeded);
 
         bool pausedBefore = usdt.paused();
+        bool buyerEligibleBefore = _isWalletEligibleToReceive(buyer);
         bool buyerLockupBefore = _isInLockup(buyer);
 
         vm.prank(buyer);
@@ -451,6 +462,9 @@ contract ProtocolHandler is Test {
 
             if (pausedBefore) {
                 ghostViolationWhilePaused = true;
+            }
+            if (!buyerEligibleBefore) {
+                ghostViolationIneligibleSender = true;
             }
             if (buyerLockupBefore) {
                 ghostViolationDuringLockup = true;
@@ -588,7 +602,6 @@ contract ProtocolHandler is Test {
 
     /// @notice Ação 15: Avanço do relógio (`vm.warp`) entre 1 segundo e 15 dias.
     function actWarpTime(uint64 deltaSeconds) external {
-        ghostTotalActCalls++;
         // 70% avanços curtos (1s..4d) para permitir liquidação de ofertas; 30% saltos longos (4d..15d) para expirações
         uint64 delta = (deltaSeconds % 10 < 7)
             ? uint64(bound(deltaSeconds, 1, 4 days))
@@ -599,7 +612,6 @@ contract ProtocolHandler is Test {
 
     /// @notice Ação 16: Pausa/despausa emergencial de `EURt` ou `USDt`.
     function actTogglePause(uint8 tokenSeed) external {
-        ghostTotalActCalls++;
         RegulatedToken token = _pickToken(tokenSeed);
         bool currentlyPaused = token.paused();
         _pauseToggleAttempts++;
@@ -617,7 +629,6 @@ contract ProtocolHandler is Test {
 
     /// @notice Ação 17: Atualização de taxas de spread (`0..500 bps`) pelo `GOVERNANCE_ROLE`.
     function actUpdateFees(uint16 sellerBps, uint16 buyerBps, uint16 primaryBps) external {
-        ghostTotalActCalls++;
         uint16 sBps = uint16(bound(sellerBps, 0, 500));
         uint16 bBps = uint16(bound(buyerBps, 0, 500));
         uint16 pBps = uint16(bound(primaryBps, 0, 500));
@@ -629,7 +640,6 @@ contract ProtocolHandler is Test {
 
     /// @notice Ação 18: Habilitação/desabilitação do par `EURt/USDt` no `SecondaryMarket`.
     function actTogglePairAllowed() external {
-        ghostTotalActCalls++;
         bool currentlyAllowed = market.isPairAllowed(address(eurt), address(usdt));
         _pairToggleAttempts++;
 

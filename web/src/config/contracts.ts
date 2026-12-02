@@ -6,16 +6,26 @@ import {
   ETH_SEPOLIA_CHAIN_ID,
   type SupportedChainId,
 } from "./chains";
+import {
+  GENERATED_DEPLOYMENTS,
+  type DemoWalletId,
+  type DemoWalletsMap,
+  type GeneratedBlockedProofItem,
+  type GeneratedBlockedProofsRecord,
+  type GeneratedDeploymentAddresses,
+  type GeneratedDeploymentRecord,
+  type GeneratedProofsRecord,
+} from "./deployments.generated";
 
-export interface ProtocolContractAddresses {
-  identityRegistry: Address | null;
-  complianceEngine: Address | null;
-  eurt: Address | null;
-  usdt: Address | null;
-  gbpt: Address | null;
-  secondaryMarket: Address | null;
-  reserveAttestation: Address | null;
-}
+export type ProtocolContractAddresses = GeneratedDeploymentAddresses;
+export type ProtocolDeploymentRecord = GeneratedDeploymentRecord;
+export type {
+  DemoWalletId,
+  DemoWalletsMap,
+  GeneratedBlockedProofItem,
+  GeneratedBlockedProofsRecord,
+  GeneratedProofsRecord,
+};
 
 const EMPTY_DEPLOYMENT: ProtocolContractAddresses = {
   identityRegistry: null,
@@ -29,15 +39,43 @@ const EMPTY_DEPLOYMENT: ProtocolContractAddresses = {
 
 /**
  * Registro tipado de endereços dos contratos por chainId.
- * Preenchido automaticamente após o deploy das Fases 3–6 (Anvil, Base Sepolia e Ethereum Sepolia).
+ * Sincronizado automaticamente via `npm run sync:deployments` a partir de `contracts/deployments/<chainId>.json`.
  */
 export const PROTOCOL_CONTRACTS: Readonly<
   Record<SupportedChainId, ProtocolContractAddresses>
 > = {
-  [ANVIL_CHAIN_ID]: { ...EMPTY_DEPLOYMENT },
-  [BASE_SEPOLIA_CHAIN_ID]: { ...EMPTY_DEPLOYMENT },
-  [ETH_SEPOLIA_CHAIN_ID]: { ...EMPTY_DEPLOYMENT },
+  [ANVIL_CHAIN_ID]: {
+    ...EMPTY_DEPLOYMENT,
+    ...GENERATED_DEPLOYMENTS[ANVIL_CHAIN_ID].contracts,
+  },
+  [BASE_SEPOLIA_CHAIN_ID]: {
+    ...EMPTY_DEPLOYMENT,
+    ...GENERATED_DEPLOYMENTS[BASE_SEPOLIA_CHAIN_ID].contracts,
+  },
+  [ETH_SEPOLIA_CHAIN_ID]: {
+    ...EMPTY_DEPLOYMENT,
+    ...GENERATED_DEPLOYMENTS[ETH_SEPOLIA_CHAIN_ID].contracts,
+  },
 };
+
+export function getDeploymentForChain(
+  chainId: SupportedChainId,
+): ProtocolDeploymentRecord {
+  return GENERATED_DEPLOYMENTS[chainId];
+}
+
+export function getDeployedBlockForChain(
+  chainId: SupportedChainId,
+): bigint | null {
+  const block = GENERATED_DEPLOYMENTS[chainId].deployedBlock;
+  return block === null ? null : BigInt(block);
+}
+
+export function getDemoWalletsForChain(
+  chainId: SupportedChainId,
+): DemoWalletsMap | null {
+  return GENERATED_DEPLOYMENTS[chainId].demoWallets;
+}
 
 export function getContractsForChain(
   chainId: SupportedChainId,

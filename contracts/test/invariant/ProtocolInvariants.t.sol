@@ -286,6 +286,10 @@ contract ProtocolInvariantsTest is Test {
             "Ineligible wallet increased effective balance"
         );
         assertFalse(
+            handler.ghostViolationIneligibleSender(),
+            "Ineligible sender moved/burned/deposited tokens"
+        );
+        assertFalse(
             handler.ghostViolationDuringLockup(),
             "Wallet under active lockup sent/burned/deposited/settled tokens"
         );
@@ -522,13 +526,19 @@ contract ProtocolInvariantsTest is Test {
 
         assertGt(handler.ghostCallsTransfer(), 0, "expected successful transfers");
         assertGt(handler.ghostCallsTransferFrom(), 0, "expected successful transferFroms");
+        assertGt(handler.ghostCallsMint(), 0, "expected successful mints");
+        assertGt(handler.ghostCallsBurn(), 0, "expected successful burns");
         assertGt(handler.ghostCallsCreateOffer(), 0, "expected successful createOffers");
         assertGt(handler.ghostCallsSubmitBid(), 0, "expected successful submitBids");
         assertGt(handler.ghostCallsAcceptBid(), 0, "expected successful acceptBids");
         assertGt(handler.ghostCallsCancelOrExpireOffer(), 0, "expected successful cancel/expire offers");
+        assertGt(handler.ghostCallsRejectBid(), 0, "expected successful rejectBids");
         assertGt(handler.ghostCallsCancelOrRefundBid(), 0, "expected successful cancel/refund bids");
         assertGt(handler.ghostCallsComplianceChange(), 0, "expected successful compliance changes");
         assertGt(handler.ghostCallsWarp(), 0, "expected successful time warps");
+        assertGt(handler.ghostCallsTogglePause(), 0, "expected successful pause toggles");
+        assertGt(handler.ghostCallsUpdateFees(), 0, "expected successful fee updates");
+        assertGt(handler.ghostCallsTogglePair(), 0, "expected successful pair toggles");
 
         // Revalida todas as invariantes após a campanha
         invariant_INV01_SupplyConservation();

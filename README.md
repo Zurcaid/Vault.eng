@@ -21,13 +21,16 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 │   ├── 02-matriz-decisoes.md        # Códigos 0..13, bitmask, 16 erros de mercado e cenários M1..M6
 │   ├── 03-modelo-economico.md       # Penalidade linear, Corredor Ganha-Ganha e máquina de estados DvP
 │   ├── 04-governanca-e-auditoria.md # RBAC (AccessControl v5), upgrade ERC-165 e trilha de bloqueios
-│   └── 05-invariantes-e-testes.md   # Catálogo formal INV-01..INV-07, stateless fuzzing e evidências Foundry
+│   ├── 05-invariantes-e-testes.md   # Catálogo formal INV-01..INV-07, stateless fuzzing e evidências Foundry
+│   └── 06-deploy-e-provas-onchain.md # Guia Base Sepolia / Sepolia, provas on-chain e evidência Anvil
 ├── shared/                          # Pacote interno "@rwa/shared" (catálogo de erros + cálculo econômico)
 ├── contracts/                       # Workspace Foundry (Solidity 0.8.24 / cancun + OpenZeppelin v5.1.0)
 ├── web/                             # Frontend Next.js 15 (App Router + Tailwind v4 + wagmi v2 + viem)
 ├── scripts/
-│   └── sync-abi.mjs                 # Sincroniza ABIs de contracts/out/ -> web/src/abi/ (`as const`)
-├── Makefile                         # Atalhos: setup, build, test, anvil, sync-abi, dev
+│   ├── sync-abi.mjs                 # Sincroniza ABIs de contracts/out/ -> web/src/abi/ (`as const`)
+│   ├── sync-deployments.mjs         # Sincroniza deployments, deployedBlock e demoWallets -> web/src/config/
+│   └── broadcast-blocked-proof.sh   # Gera provas reais de revert on-chain (status = 0) via cast send
+├── Makefile                         # Atalhos: setup, build, test, anvil, sync-abi, sync-deployments, deploy-*
 └── .env.example                     # Variáveis separadas por escopo (Públicas, Sandbox servidor, Foundry)
 ```
 
@@ -57,6 +60,9 @@ make dev
 Comandos úteis adicionais:
 * `make anvil` — sobe nó local Anvil (`chainId 31337`) com contas determinísticas mapeadas em `contracts/script/TestWallets.sol`.
 * `make sync-abi` (ou `npm run sync:abi`) — regenera `web/src/abi/*.ts` a partir de `contracts/out/`.
+* `make sync-deployments` (ou `npm run sync:deployments`) — sincroniza endereços, `deployedBlock`, `demoWallets` (`W1..W9`) e provas de `contracts/deployments/` para `web/src/config/deployments.generated.ts` (use `-- --exclude-local` para omitir `31337`).
+* `make deploy-local` — executa o pipeline E2E completo contra o Anvil local (`DeployProtocol`, `SeedProtocol`, `GenerateProofs --slow`, `broadcast-blocked-proof.sh` e `sync:deployments`).
+* `make deploy-base-sepolia` / `make deploy-sepolia` — valida `.env` (*preflight*), publica + verifica contratos via Etherscan API v2, popula `W1..W9`, gera provas on-chain (incluindo reverts `status = 0`) e sincroniza o frontend.
 * `npm run build` — executa o build de produção Next.js (`next build`) simulando o ambiente da Vercel.
 
 ---
@@ -110,9 +116,9 @@ Comandos úteis adicionais:
 - [X] Implementar testes de *stateless fuzzing* (`ComplianceFuzz.t.sol`, `EconomicsFuzz.t.sol`) e invariantes *stateful* com Handler (`ProtocolHandler.sol`, `ProtocolInvariants.t.sol`) documentados em [`docs/05-invariantes-e-testes.md`](./docs/05-invariantes-e-testes.md).
 
 ### Fase 6: Publicação em Testnet e Evidências
-- [ ] Obter ETH de teste via *faucet* (Base Sepolia L2 principal / Ethereum Sepolia L1 reserva).
-- [ ] Fazer deploy e verificação do código-fonte via `forge script --verify`.
-- [ ] Executar transações reais (aprovadas e bloqueadas) e registrar os endereços em `web/src/config/contracts.ts` e links do Basescan/Etherscan na documentação.
+- [X] Obter ETH de teste via *faucet* (Base Sepolia L2 principal / Ethereum Sepolia L1 reserva).
+- [X] Fazer deploy e verificação do código-fonte via `forge script --verify`.
+- [X] Executar transações reais (aprovadas e bloqueadas) e registrar os endereços em `web/src/config/contracts.ts` e links do Basescan/Etherscan na documentação.
 
 ### Fase 7: Interface Web (dApp)
 - [ ] Conectar camada `@rwa/shared` aos contratos publicados para tradução de erros/códigos em português.
