@@ -1,0 +1,58 @@
+{
+  "chainId": 84532,
+  "generatedAt": 1796243721,
+  "networkName": "base-sepolia",
+  "postBalances": {
+    "eurtTotalSupply": 10000000000,
+    "feeCollectorUsdt": 323400,
+    "marketEscrowEurt": 20000000,
+    "marketEscrowUsdt": 21607500,
+    "usdtTotalSupply": 10000000000,
+    "w1Eurt": 440000000,
+    "w1Usdt": 1032178300,
+    "w2Eurt": 140000000,
+    "w2Usdt": 1945890800,
+    "w8Eurt": 1680000000
+  },
+  "proof1P2P": {
+    "amount": 10000000,
+    "from": "0x563A85E6226BfC773B7f2697834181C871329F9d",
+    "to": "0xd9588961856CD02DA03A415909EAdAc64880b3E7",
+    "token": "0x20829E13B2b589413A92E312f8C92D3713623e0b"
+  },
+  "proof2AuditM1": {
+    "amount": 500000000,
+    "failureMask": 3072,
+    "failureMaskHex": "0x0C00",
+    "from": "0xD59DC7F22b3b101949bcf793BC8C7a094ed610F1",
+    "lockupRemainingSeconds": 1050855,
+    "maxAllowedAmount": 320000000,
+    "primaryCode": 11,
+    "to": "0x2DCC4dDfb468290CAe3C18Cf878cc5B26c921720",
+    "token": "0x20829E13B2b589413A92E312f8C92D3713623e0b"
+  },
+  "proof3DvP": {
+    "baseAmountEurt": 30000000,
+    "bidId": 1,
+    "buyer": "0xd9588961856CD02DA03A415909EAdAc64880b3E7",
+    "buyerFeeUsdt": 161700,
+    "buyerTotalOutlayUsdt": 32501700,
+    "grossPriceUsdt": 32340000,
+    "offerId": 1,
+    "platformFeeUsdt": 323400,
+    "seller": "0x563A85E6226BfC773B7f2697834181C871329F9d",
+    "sellerFeeUsdt": 161700,
+    "sellerNetUsdt": 32178300
+  },
+  "proof4OpenDemo": {
+    "baseAmountEurt": 20000000,
+    "bidId": 2,
+    "buyer": "0xd9588961856CD02DA03A415909EAdAc64880b3E7",
+    "buyerFeeUsdt": 107500,
+    "grossPriceUsdt": 21500000,
+    "minPriceUsdt": 21000000,
+    "offerId": 2,
+    "seller": "0x563A85E6226BfC773B7f2697834181C871329F9d",
+    "totalEscrowedUsdt": 21607500
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "chainId": 84532,
+  "config": {
+    "allowedJurisdictions": [
+      76,
+      620,
+      276,
+      840,
+      826
+    ],
+    "buyerFeeBps": 50,
+    "maxConcentrationBps": 2000,
+    "primaryFeeBps": 50,
+    "sellerFeeBps": 50
+  },
+  "contracts": {
+    "complianceEngine": "0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac",
+    "eurt": "0x20829E13B2b589413A92E312f8C92D3713623e0b",
+    "gbpt": "0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f",
+    "identityRegistry": "0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd",
+    "reserveAttestation": "0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8",
+    "secondaryMarket": "0x394387B3F4732d64602BF8e0DA257f950476e61c",
+    "usdt": "0xbB0F74251adB44a0106AD8a988C2aeec056f8406"
+  },
+  "deployedAt": 1796243286,
+  "deployedBlock": 66607089,
+  "deployer": "0x4089cf9E3a63835646543D17a1B600d14d5Ed61b",
+  "feeCollector": "0xD61484a187562893AaC7De084780F8606b1372b1",
+  "networkName": "base-sepolia"
+}

@@ -64,8 +64,13 @@ case "$TARGET" in
     ;;
 esac
 
+if ! command -v forge >/dev/null 2>&1; then
+  echo "[broadcast-blocked-proof] Erro: 'forge' (Foundry) não encontrado no PATH (verifique \$HOME/.foundry/bin ou instale via foundryup)." >&2
+  exit 1
+fi
+
 if ! command -v cast >/dev/null 2>&1; then
-  echo "[broadcast-blocked-proof] Erro: 'cast' (Foundry) não encontrado no PATH." >&2
+  echo "[broadcast-blocked-proof] Erro: 'cast' (Foundry) não encontrado no PATH (verifique \$HOME/.foundry/bin ou instale via foundryup)." >&2
   exit 1
 fi
 

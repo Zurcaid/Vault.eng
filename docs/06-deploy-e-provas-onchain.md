@@ -1,6 +1,8 @@
 # 06 — Guia de Deploy, Verificação, Seed e Provas On-Chain
 
-Este documento registra o procedimento operacional reprodutível para publicar, verificar (via **Etherscan API v2**), popular com as carteiras sintéticas (`W1..W9`), gerar provas auditáveis (sucessos, trilha de auditoria `TransferAttemptBlocked` e *reverts* reais `status = 0`) e sincronizar os endereços com o frontend Next.js na **Base Sepolia (L2 principal — `84532`)** e na **Ethereum Sepolia (L1 reserva — `11155111`)**, além das evidências reais da validação E2E local no **Anvil (`31337`)**.
+> **Status do Deploy:** **Concluído e Verificado na Base Sepolia (`84532`)** — 7/7 contratos verificados no Basescan (Etherscan API v2) e Sourcify, Seed `W1..W9` publicado, Provas 1–4 e Provas B1–B2 (`status = 0x0`) mineradas on-chain e `web/src/config/deployments.generated.ts` sincronizado com `--exclude-local`.
+
+Este documento registra o procedimento operacional reprodutível e as evidências reais da publicação, verificação (via **Etherscan API v2** e **Sourcify**), população com as carteiras sintéticas (`W1..W9`), geração de provas auditáveis (sucessos, trilha de auditoria `TransferAttemptBlocked` e *reverts* reais `status = 0x0`) e sincronização com o frontend Next.js na **Base Sepolia (L2 principal — `84532`)**, mantendo também o roteiro compatível para **Ethereum Sepolia (L1 reserva — `11155111`)** e o registro da validação E2E local no **Anvil (`31337`)**.
 
 > [!IMPORTANT]
 > **Segurança e Privacidade (Zero Segredos / Zero PII):**
@@ -41,11 +43,11 @@ set -a && source .env && set +a
 
 # 1. Deploy + verificação automática no Basescan via Etherscan API v2 (inclui ReserveAttestation Fase 8 e deployedBlock)
 (cd contracts && forge script script/DeployProtocol.s.sol:DeployProtocol \
-  --rpc-url base_sepolia --broadcast --verify)
+  --rpc-url base_sepolia --broadcast --slow --verify)
 
 # 2. Seed determinístico (Etapa A.5 publica lastro 1:1 de 10.000 por ativo ANTES do mint; W5/W9 recebem TTL curto na Etapa C)
 (cd contracts && forge script script/SeedProtocol.s.sol:SeedProtocol \
-  --rpc-url base_sepolia --broadcast)
+  --rpc-url base_sepolia --broadcast --slow)
 
 # 3. Geração das Provas 1 a 4 com --slow (garante ordem determinística entre W1 e W2 em mempool real)
 (cd contracts && forge script script/GenerateProofs.s.sol:GenerateProofs \
@@ -71,8 +73,8 @@ make deploy-sepolia
 Ou passo a passo:
 ```bash
 set -a && source .env && set +a
-(cd contracts && forge script script/DeployProtocol.s.sol:DeployProtocol --rpc-url sepolia --broadcast --verify)
-(cd contracts && forge script script/SeedProtocol.s.sol:SeedProtocol --rpc-url sepolia --broadcast)
+(cd contracts && forge script script/DeployProtocol.s.sol:DeployProtocol --rpc-url sepolia --broadcast --slow --verify)
+(cd contracts && forge script script/SeedProtocol.s.sol:SeedProtocol --rpc-url sepolia --broadcast --slow)
 (cd contracts && forge script script/GenerateProofs.s.sol:GenerateProofs --rpc-url sepolia --broadcast --slow)
 bash scripts/broadcast-blocked-proof.sh sepolia
 npm run sync:deployments -- --exclude-local
@@ -95,33 +97,87 @@ Os hashes das Provas B1 e B2 são impressos diretamente pelo `scripts/broadcast-
 
 ## 2. Registro de Contratos Verificados — Base Sepolia (`84532`)
 
-> Preencher após executar `make deploy-base-sepolia` (fonte canônica: `contracts/deployments/84532.json`).
+**Status:** **Concluído e Verificado na Base Sepolia (`84532`)**  
+**Metadados do Deploy** (fontes canônicas: `contracts/deployments/84532.json`, `contracts/deployments/84532.wallets.json` e `contracts/broadcast/DeployProtocol.s.sol/84532/run-latest.json`):
+- **Rede / Chain ID:** Base Sepolia (`84532`)
+- **Bloco de Referência do Deploy (`deployedBlock`):** `66607089` *(criação dos 7 contratos minerada nos blocos `66607139`–`66607164`; configuração de papéis e acoplamento da Fase 8 concluídos no bloco `66607224`)*
+- **Timestamp do Deploy (`deployedAt`):** `1796243286`
+- **Parâmetros On-Chain:** `allowedJurisdictions = [76, 620, 276, 840, 826]`, `maxConcentrationBps = 2000` (`20,00%`), `primaryFeeBps = 50`, `sellerFeeBps = 50`, `buyerFeeBps = 50`
 
-| Contrato / Conta | Símbolo / Papel | Endereço (Base Sepolia `84532`) | Verificação (Etherscan API v2) | Link Basescan Sepolia |
-|---|---|---|---|---|
-| **IdentityRegistry** | Registro técnico KYC/Jurisdição/Carência | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
-| **ComplianceEngine** | Motor determinístico v1 (`20,00%`) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
-| **RegulatedToken (EURt)** | Euro Tokenizado (`6` dec) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
-| **RegulatedToken (USDt)** | Dólar Tokenizado (`6` dec) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
-| **RegulatedToken (GBPt)** | Libra Tokenizada (`6` dec) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
-| **SecondaryMarket** | Escrow + DvP (`50/50/50 bps`) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
-| **ReserveAttestation** | Prova de Lastro + Pausa Automática (Fase 8) | `_A preencher pós-deploy_` | Pendente (`--verify`) | `https://sepolia.basescan.org/address/<addr>#code` |
-| **FeeCollector** | Coletor dedicado de spread (`100 bps`) | `_A preencher pós-deploy_` | EOA / Tesouraria | `https://sepolia.basescan.org/address/<addr>` |
+### 2.1 Contratos Verificados (7/7 no Basescan e Sourcify)
+
+| Contrato | Símbolo / Papel | Endereço (Base Sepolia `84532`) | Bloco / Tx de Criação | Verificação | Link Basescan Sepolia |
+|---|---|---|---:|---|---|
+| **IdentityRegistry** | Registro técnico KYC / Jurisdição / Carência | `0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd` | `66607139` ([tx](https://sepolia.basescan.org/tx/0x1089851ff0f7270a2086231dba7356fa4827c1e87cf8d3642448182369d13ba3)) | Basescan + Sourcify | [Ver código no Basescan](https://sepolia.basescan.org/address/0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd#code) |
+| **ComplianceEngine** | Motor determinístico v1 (`20,00%`) | `0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac` | `66607143` ([tx](https://sepolia.basescan.org/tx/0x156f6971477ec6439fe5581d764a0a4ffcbbf0056b560b4c8eaad0664aab4f64)) | Basescan + Sourcify | [Ver código no Basescan](https://sepolia.basescan.org/address/0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac#code) |
+| **RegulatedToken (EURt)** | Euro Tokenizado (`6` dec) | `0x20829E13B2b589413A92E312f8C92D3713623e0b` | `66607147` ([tx](https://sepolia.basescan.org/tx/0xbbcf8341fd2f8bb520e7be169f410597a5f5f308bf63e8cdc560a79e5db46086)) | Basescan + Sourcify | [Ver código no Basescan](https://sepolia.basescan.org/address/0x20829E13B2b589413A92E312f8C92D3713623e0b#code) |
+| **RegulatedToken (USDt)** | Dólar Tokenizado (`6` dec) | `0xbB0F74251adB44a0106AD8a988C2aeec056f8406` | `66607151` ([tx](https://sepolia.basescan.org/tx/0xcf21e3c6f7832f38f48280e2731df440071fb89f9a26955391a958059ad010fb)) | Basescan + Sourcify | [Ver código no Basescan](https://sepolia.basescan.org/address/0xbB0F74251adB44a0106AD8a988C2aeec056f8406#code) |
+| **RegulatedToken (GBPt)** | Libra Tokenizada (`6` dec) | `0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f` | `66607156` ([tx](https://sepolia.basescan.org/tx/0x58b1e0ed613d47faa63b65b381c10e118708d67dfea56c5ad67a7209a637ddbb)) | Basescan + Sourcify | [Ver código no Basescan](https://sepolia.basescan.org/address/0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f#code) |
+| **SecondaryMarket** | Escrow + DvP (`50/50/50 bps`) | `0x394387B3F4732d64602BF8e0DA257f950476e61c` | `66607160` ([tx](https://sepolia.basescan.org/tx/0xa887e16e88ac38b48514eb437d51b0f0889437d0f2a9476839b5a4482bb0bee6)) | Basescan + Sourcify | [Ver código no Basescan](https://sepolia.basescan.org/address/0x394387B3F4732d64602BF8e0DA257f950476e61c#code) |
+| **ReserveAttestation** | Prova de Lastro + Pausa Automática (Fase 8) | `0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8` | `66607164` ([tx](https://sepolia.basescan.org/tx/0x32ed20a572faba5f92e4c5fe0bc458e9174f88119167d1832f473b6ae93a8a27)) | Basescan + Sourcify | [Ver código no Basescan](https://sepolia.basescan.org/address/0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8#code) |
+
+### 2.2 Contas Públicas de Operação e Carteiras Sintéticas (`W1..W9`)
+
+Endereços públicos derivados para a execução na **Base Sepolia (`84532`)** (sem PII e sem chaves privadas; `seededAt = 1796243372`, `shortKycTtlSeconds = 180`, `w5AndW9KycExpiresAt = 1796243556`, `w6LockupUntil = 1797294576`, `w9LockupUntil = 1797107376`):
+
+| Conta / ID | Papel / Perfil de Compliance | Endereço Público (Base Sepolia `84532`) | Link Basescan Sepolia |
+|---|---|---|---|
+| **DEPLOYER** | Admin / Compliance / Governance / Attester | `0x4089cf9E3a63835646543D17a1B600d14d5Ed61b` | [Basescan](https://sepolia.basescan.org/address/0x4089cf9E3a63835646543D17a1B600d14d5Ed61b) |
+| **FeeCollector** | Coletor dedicado de spread (`100 bps`, `isSystemExempt`) | `0xD61484a187562893AaC7De084780F8606b1372b1` | [Basescan](https://sepolia.basescan.org/address/0xD61484a187562893AaC7De084780F8606b1372b1) |
+| **W1** | Aprovada / Vendedora (`APPROVED`, BR `76`) | `0x563A85E6226BfC773B7f2697834181C871329F9d` | [Basescan](https://sepolia.basescan.org/address/0x563A85E6226BfC773B7f2697834181C871329F9d) |
+| **W2** | Aprovada / Compradora (`APPROVED`, PT `620`) | `0xd9588961856CD02DA03A415909EAdAc64880b3E7` | [Basescan](https://sepolia.basescan.org/address/0xd9588961856CD02DA03A415909EAdAc64880b3E7) |
+| **W3** | Não Cadastrada (`NONE`, jurisdição `0`) | `0x3dafFD0122Db8F36f09978747dFC0C2c32aA5eD8` | [Basescan](https://sepolia.basescan.org/address/0x3dafFD0122Db8F36f09978747dFC0C2c32aA5eD8) |
+| **W4** | Revogada (`REVOKED`, BR `76`) | `0xceA2DE9077e477E00ccf4EA3614259070938DaC6` | [Basescan](https://sepolia.basescan.org/address/0xceA2DE9077e477E00ccf4EA3614259070938DaC6) |
+| **W5** | KYC Expirado (`APPROVED`, DE `276`, expira em `1796243556`) | `0xd2DA657F1bA6B8cFA2B1f90B8C5D2E3035270b96` | [Basescan](https://sepolia.basescan.org/address/0xd2DA657F1bA6B8cFA2B1f90B8C5D2E3035270b96) |
+| **W6** | Em Carência (`APPROVED`, BR `76`, `lockupUntil = 1797294576`) | `0xD59DC7F22b3b101949bcf793BC8C7a094ed610F1` | [Basescan](https://sepolia.basescan.org/address/0xD59DC7F22b3b101949bcf793BC8C7a094ed610F1) |
+| **W7** | Jurisdição Restrita (`APPROVED`, `999`) | `0xE25Da30472daeD1dbb4386BBcD85ED686C3a13a5` | [Basescan](https://sepolia.basescan.org/address/0xE25Da30472daeD1dbb4386BBcD85ED686C3a13a5) |
+| **W8** | Fronteira de Concentração `20%` (`APPROVED`, BR `76`, `1.680 EURt`) | `0x2DCC4dDfb468290CAe3C18Cf878cc5B26c921720` | [Basescan](https://sepolia.basescan.org/address/0x2DCC4dDfb468290CAe3C18Cf878cc5B26c921720) |
+| **W9** | Multi-falha (Expirada `1796243556` + Carência `1797107376` + Jurisdição `999`) | `0x53A69eaBcbc18725C7209D80B387ecb252e5E044` | [Basescan](https://sepolia.basescan.org/address/0x53A69eaBcbc18725C7209D80B387ecb252e5E044) |
 
 ---
 
 ## 3. Registro de Provas On-Chain — Base Sepolia (`84532`)
 
-> Preencher após executar `make deploy-base-sepolia` (fontes: `contracts/broadcast/GenerateProofs.s.sol/84532/run-latest.json` e `contracts/deployments/84532.blocked-proofs.json`).
+Evidências reais extraídas de `contracts/deployments/84532.proofs.json`, `contracts/broadcast/GenerateProofs.s.sol/84532/run-latest.json` e `contracts/deployments/84532.blocked-proofs.json` (`generatedAt = 1796243721`).
 
-| Prova | Cenário / Descrição | Resultado On-Chain Esperado | Tx Hash (`84532`) | Link Basescan Sepolia |
-|---|---|---|---|---|
-| **Prova 1** | Transferência P2P Aprovada (`W1 → W2`, `10,000000 EURt`) | `status = 1` (sucesso) | `_A preencher_` | `https://sepolia.basescan.org/tx/<hash>` |
-| **Prova 2** | Trilha de Auditoria `auditTransferAttempt` (M1: `W6 → W8`, `500 EURt`) | `status = 1`, evento `TransferAttemptBlocked` (`primaryCode = 11`, `failureMask = 0x0C00`) | `_A preencher_` | `https://sepolia.basescan.org/tx/<hash>` |
-| **Prova 3** | Liquidação DvP Oficial (`30,000000 EURt` @ `32,340000 USDt`, `acceptBid`) | `status = 1`, evento `OfferSettled` (`sellerNet = 32,178300 USDt`, `platformFee = 0,323400 USDt`) | `_A preencher_` | `https://sepolia.basescan.org/tx/<hash>` |
-| **Prova 4** | Oferta Aberta (`20 EURt`) + Proposta Aberta (`21,50 USDt`) p/ Demo UI | `status = 1`, oferta `#2` e proposta `#2` em estado `OPEN` | `_A preencher_` | `https://sepolia.basescan.org/tx/<hash>` |
-| **Prova B1** | Tentativa Direta de Burla — Carência (`W6 → W2`, `10 EURt`) | **`status = 0` (REVERT real)** — `SenderLockupActive` | `_A preencher_` | `https://sepolia.basescan.org/tx/<hash>` |
-| **Prova B2** | Tentativa Direta p/ Não Cadastrada (`W1 → W3`, `10 EURt`) | **`status = 0` (REVERT real)** — `RecipientNotRegistered` | `_A preencher_` | `https://sepolia.basescan.org/tx/<hash>` |
+### 3.1 Provas de Execução, Auditoria e Mercado Secundário (Provas 1 a 4 — `status = 0x1`)
+
+| Prova / Etapa | Operação / Cenário | Resultado On-Chain Observado | Bloco | Gas Used | Tx Hash (`84532`) | Link Basescan Sepolia |
+|---|---|---|---:|---:|---|---|
+| **Prova 1 (P2P)** | `EURt.transfer` (`W1 → W2`, `10,000000 EURt`) | `status = 0x1` (sucesso) | `66609358` | `83.951` | `0x7272295e10a2b477ce5302bb5e40bdb9a4586e9a4acb02a25da0edc01ad3fb8a` | [Basescan Tx](https://sepolia.basescan.org/tx/0x7272295e10a2b477ce5302bb5e40bdb9a4586e9a4acb02a25da0edc01ad3fb8a) |
+| **Prova 2 (Auditoria M1)** | `ComplianceEngine.auditTransferAttempt` (`EURt`, `W6 → W8`, `500,000000 EURt`) | `status = 0x1`, evento `TransferAttemptBlocked` (`primaryCode = 11`, `failureMask = 3072` / `0x0C00`, `maxAllowedAmount = 320,000000 EURt`, `lockupRemaining = 1.050.855s`) | `66609362` | `76.178` | `0xc49543aebf76c8e21ffc5f71897e7fa87adaac2a348a3f4c8fe0b66ed665044d` | [Basescan Tx](https://sepolia.basescan.org/tx/0xc49543aebf76c8e21ffc5f71897e7fa87adaac2a348a3f4c8fe0b66ed665044d) |
+| **Prova 3a (`createOffer`)** | `SecondaryMarket.createOffer` (`W1`, Oferta `#1`: `30,000000 EURt`, mín. `31,500000 USDt`) | `status = 0x1`, evento `OfferCreated` (`30 EURt` em custódia) | `66609369` | `272.371` | `0x6e0af9f693dc0d8062f3ca952899245fc0fd2e267b95060590af25f4678d8e55` | [Basescan Tx](https://sepolia.basescan.org/tx/0x6e0af9f693dc0d8062f3ca952899245fc0fd2e267b95060590af25f4678d8e55) |
+| **Prova 3b (`submitBid`)** | `SecondaryMarket.submitBid` (`W2`, Proposta `#1` na Oferta `#1`: `32,340000 USDt` bruto, `32,501700 USDt` total) | `status = 0x1`, evento `BidSubmitted` (`buyerFee = 0,161700 USDt`) | `66609377` | `286.700` | `0xcd89c305b8768e4a7ba5336259fe899d4b1afc2cf4d51c07faa142fc5253c68a` | [Basescan Tx](https://sepolia.basescan.org/tx/0xcd89c305b8768e4a7ba5336259fe899d4b1afc2cf4d51c07faa142fc5253c68a) |
+| **Prova 3c (`acceptBid` DvP)** | `SecondaryMarket.acceptBid` (`W1`, Oferta `#1` × Proposta `#1` — liquidação atômica DvP) | `status = 0x1`, evento `OfferSettled` (`sellerNet = 32,178300 USDt`, `sellerFee = 0,161700 USDt`, `buyerFee = 0,161700 USDt`, `platformFee = 0,323400 USDt`) | `66609381` | `232.393` | `0x06ca35cccbe600b5126a8de8a321ad4d8ecc81c439a347d21efc0b593d4dd686` | [Basescan Tx](https://sepolia.basescan.org/tx/0x06ca35cccbe600b5126a8de8a321ad4d8ecc81c439a347d21efc0b593d4dd686) |
+| **Prova 4a (`createOffer`)** | `SecondaryMarket.createOffer` (`W1`, Oferta `#2` p/ Demo UI: `20,000000 EURt`, mín. `21,000000 USDt`) | `status = 0x1`, oferta `#2` criada em estado `OPEN` (`20 EURt` em escrow) | `66609388` | `272.359` | `0xd01f676c9975bb8425e4e01cead93eaf83919055b73147eb22bf5e92046e421c` | [Basescan Tx](https://sepolia.basescan.org/tx/0xd01f676c9975bb8425e4e01cead93eaf83919055b73147eb22bf5e92046e421c) |
+| **Prova 4b (`submitBid`)** | `SecondaryMarket.submitBid` (`W2`, Proposta `#2` p/ Demo UI: `21,500000 USDt` bruto, `21,607500 USDt` em escrow) | `status = 0x1`, proposta `#2` criada em estado `OPEN` (`buyerFee = 0,107500 USDt`) | `66609395` | `286.700` | `0x193441c6824f5eabd2db5b17fc1b323c616759f53e63fd55ed289830c2e8de4c` | [Basescan Tx](https://sepolia.basescan.org/tx/0x193441c6824f5eabd2db5b17fc1b323c616759f53e63fd55ed289830c2e8de4c) |
+
+> [!NOTE]
+> As aprovações ERC-20 precedentes do fluxo de mercado secundário também foram confirmadas com `status = 0x1` na Base Sepolia:
+> - Prova 3 (`EURt.approve` de `W1` p/ `SecondaryMarket`, `30 EURt`): bloco `66609366` — [`0xbfa6928d...896e9`](https://sepolia.basescan.org/tx/0xbfa6928d45bce3f5cbc33f637362ca122a46c2c517c3db9b7957f8b8f69896e9)
+> - Prova 3 (`USDt.approve` de `W2` p/ `SecondaryMarket`, `32,501700 USDt`): bloco `66609373` — [`0x144468a3...9547`](https://sepolia.basescan.org/tx/0x144468a399f3edf3823f3ffc34b389bcd8a77afc522e80552f28b33dc6449547)
+> - Prova 4 (`EURt.approve` de `W1` p/ `SecondaryMarket`, `20 EURt`): bloco `66609385` — [`0x389e0959...88fe2`](https://sepolia.basescan.org/tx/0x389e09593cdb5bca13c7aa549fde24e2afcaa8108af764520d379f655f088fe2)
+> - Prova 4 (`USDt.approve` de `W2` p/ `SecondaryMarket`, `21,607500 USDt`): bloco `66609392` — [`0xe76fac1a...1d13f`](https://sepolia.basescan.org/tx/0xe76fac1a730267330e9b86a3c783811d1bcd70cbee6f1c023407ba43a1f1d13f)
+
+### 3.2 Provas de Bloqueio Real On-Chain (Provas B1 e B2 — `status = 0x0`)
+
+Transações submetidas diretamente ao contrato `EURt` (`0x20829E13B2b589413A92E312f8C92D3713623e0b`) fora da interface web, provando que o *enforcement* ocorre na camada EVM e reverte com os *Custom Errors* exatos:
+
+| Prova | Cenário / Chamada Direta | Status On-Chain | Erro Esperado & Seletor | Bloco | Gas Used | Tx Hash (`84532`) | Link Basescan Sepolia |
+|---|---|---|---|---:|---:|---|---|
+| **Prova B1** | Tentativa direta em carência (`W6 → W2`, `10,000000 EURt`) | **`status = 0x0` (REVERT real)** | `SenderLockupActive` (`0x5afcd3c4`) | `66608949` | `77.118` | `0x2009d71c2eac6040a027ef7366199bdeedc6036d1d887f15004cdd528f0b10a0` | [Basescan Tx](https://sepolia.basescan.org/tx/0x2009d71c2eac6040a027ef7366199bdeedc6036d1d887f15004cdd528f0b10a0) |
+| **Prova B2** | Tentativa direta p/ não cadastrada (`W1 → W3`, `10,000000 EURt`) | **`status = 0x0` (REVERT real)** | `RecipientNotRegistered` (`0x080dc241`) | `66608966` | `72.064` | `0x5b4932b215fb04548e95736cd0518f3495c643f7ba3f3658da430515aa1b9ae7` | [Basescan Tx](https://sepolia.basescan.org/tx/0x5b4932b215fb04548e95736cd0518f3495c643f7ba3f3658da430515aa1b9ae7) |
+
+### 3.3 Conferência Contábil Pós-Provas na Base Sepolia (`84532.proofs.json`)
+
+| Conta / Contrato | Saldo Final `EURt` (atômico / humano) | Saldo Final `USDt` (atômico / humano) | Observação Contábil |
+|---|---:|---:|---|
+| **Supply Total (`EURt` / `USDt`)** | `10_000_000_000` (`10.000,000000`) | `10_000_000_000` (`10.000,000000`) | Lastro 1:1 publicado previamente em `ReserveAttestation` |
+| **W1 (Vendedora)** | `440_000_000` (`440,000000`) | `1_032_178_300` (`1.032,178300`) | `500 - 10 (P2P) - 30 (DvP) - 20 (escrow #2) = 440 EURt`; `1.000 + 32,178300 (sellerNet) = 1.032,178300 USDt` |
+| **W2 (Compradora)** | `140_000_000` (`140,000000`) | `1_945_890_800` (`1.945,890800`) | `100 + 10 (P2P) + 30 (DvP) = 140 EURt`; `2.000 - 32,501700 (DvP) - 21,607500 (escrow #2) = 1.945,890800 USDt` |
+| **FeeCollector** | `0` (`0,000000`) | **`323_400` (`0,323400`)** | Exatamente `161_700` (`sellerFee`) + `161_700` (`buyerFee`) = `323_400` (`1,00%` sobre `32,340000 USDt`) |
+| **SecondaryMarket (Escrow)** | `20_000_000` (`20,000000`) | `21_607_500` (`21,607500`) | Custódia ativa exclusiva da oferta `#2` e proposta `#2` (`OPEN`) para demonstração na UI |
+| **W8 (Fronteira 20%)** | `1_680_000_000` (`1.680,000000`) | `1_000_000_000` (`1.000,000000`) | Intacta após `auditTransferAttempt` (M1) — auditoria on-chain não movimenta fundos |
 
 ---
 
@@ -173,4 +229,4 @@ Todo o pipeline da Fase 6 foi executado ponta a ponta em uma instância efêmera
 | **W8 (Teto 20%)** | `1_680_000_000` (`1.680,000000`) | `1_000_000_000` (`1.000,000000`) | Intacta após `auditTransferAttempt` (M1) — auditoria não move fundos |
 
 ### 4.5 Sincronização Frontend (`npm run sync:deployments`)
-Após o ciclo no Anvil, `npm run sync:deployments` leu `contracts/deployments/31337.json` e atualizou `web/src/config/deployments.generated.ts` (importado por `web/src/config/contracts.ts`) mantendo `null` como fallback seguro para `84532` e `11155111` até o deploy em testnet pública.
+Após a validação local no Anvil (`31337`) e o subsequente deploy oficial na **Base Sepolia (`84532`)**, a execução de `npm run sync:deployments -- --exclude-local` consolidou em `web/src/config/deployments.generated.ts` (importado por `web/src/config/contracts.ts`) todos os 7 contratos verificados, `deployedBlock = 66607089`, `demoWallets` (`W1..W9`), `proofs` e `blockedProofs` da Base Sepolia (`84532`), mantendo `null` como fallback seguro para `31337` (excluído para produção) e `11155111` (rede reserva).
