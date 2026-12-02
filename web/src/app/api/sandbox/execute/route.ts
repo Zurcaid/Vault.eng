@@ -1,0 +1,1135 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  isAddress,
+  type Account,
+  type Address,
+  type Chain,
+  type Hash,
+} from "viem";
+import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
+import { anvil, baseSepolia, sepolia } from "viem/chains";
+import {
+  ComplianceEngineAbi,
+  IdentityRegistryAbi,
+  RegulatedTokenAbi,
+  SecondaryMarketAbi,
+} from "@/abi";
+import {
+  ANVIL_CHAIN_ID,
+  BASE_SEPOLIA_CHAIN_ID,
+  DEFAULT_RPC_URLS,
+  ETH_SEPOLIA_CHAIN_ID,
+  type SupportedChainId,
+} from "@/config/chains";
+import {
+  getContractsForChain,
+  getDemoWalletsForChain,
+  getExplorerTxUrl,
+  isCoreProtocolDeployed,
+} from "@/config/contracts";
+import { decodeProtocolError } from "@/lib/errorDecoder";
+import {
+  DEMO_WALLET_IDS,
+  type RegulatedTokenSymbol,
+  type SandboxExecuteResponse,
+  type SandboxPersonaId,
+} from "@/lib/protocol";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// Fallback do mnemônico público do Anvil permitido EXCLUSIVAMENTE em chainId === 31337.
+const ANVIL_DEFAULT_MNEMONIC =
+  "test test test test test test test test test test test junk";
+
+const ALLOWED_CHAIN_MAP: Readonly<Record<number, Chain>> = {
+  [ANVIL_CHAIN_ID]: anvil,
+  [BASE_SEPOLIA_CHAIN_ID]: baseSepolia,
+  [ETH_SEPOLIA_CHAIN_ID]: sepolia,
+};
+
+// -----------------------------------------------------------------------------
+// Rate Limit em memória por IP (máx. 20 execuções / minuto)
+// -----------------------------------------------------------------------------
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 20;
+
+const ipBuckets = new Map<string, number[]>();
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+  const timestamps = (ipBuckets.get(ip) ?? []).filter((ts) => ts > windowStart);
+
+  if (timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
+    const oldest = timestamps[0] ?? now;
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000),
+    );
+    ipBuckets.set(ip, timestamps);
+    return { allowed: false, retryAfterSec };
+  }
+
+  timestamps.push(now);
+  ipBuckets.set(ip, timestamps);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function getClientIp(req: NextRequest): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  return "127.0.0.1";
+}
+
+// -----------------------------------------------------------------------------
+// Fila / Mutex em memória por (chainId, signerAddress) para evitar colisão de nonce
+// -----------------------------------------------------------------------------
+const signerQueues = new Map<string, Promise<unknown>>();
+
+async function withSignerLock<T>(
+  chainId: number,
+  signerAddress: Address,
+  task: () => Promise<T>,
+): Promise<T> {
+  const key = `${chainId}:${signerAddress.toLowerCase()}`;
+  const previous = signerQueues.get(key) ?? Promise.resolve();
+
+  let releaseCurrent!: () => void;
+  const currentGate = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+
+  const nextChain = previous.then(() => currentGate);
+  signerQueues.set(key, nextChain);
+
+  await previous;
+  try {
+    return await task();
+  } finally {
+    releaseCurrent();
+    if (signerQueues.get(key) === nextChain) {
+      signerQueues.delete(key);
+    }
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Resolução de RPC e Contas (100% Server-Side)
+// -----------------------------------------------------------------------------
+function getServerRpcUrl(chainId: SupportedChainId): string {
+  if (chainId === BASE_SEPOLIA_CHAIN_ID) {
+    return (
+      process.env.BASE_SEPOLIA_RPC_URL?.trim() ||
+      process.env.NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL?.trim() ||
+      DEFAULT_RPC_URLS[BASE_SEPOLIA_CHAIN_ID]
+    );
+  }
+  if (chainId === ETH_SEPOLIA_CHAIN_ID) {
+    return (
+      process.env.ETH_SEPOLIA_RPC_URL?.trim() ||
+      process.env.NEXT_PUBLIC_ETH_SEPOLIA_RPC_URL?.trim() ||
+      DEFAULT_RPC_URLS[ETH_SEPOLIA_CHAIN_ID]
+    );
+  }
+  return process.env.ANVIL_RPC_URL?.trim() || DEFAULT_RPC_URLS[ANVIL_CHAIN_ID];
+}
+
+function normalizePrivateKey(raw: string): `0x${string}` {
+  const trimmed = raw.trim();
+  const prefixed = trimmed.startsWith("0x") || trimmed.startsWith("0X")
+    ? (`0x${trimmed.slice(2)}` as `0x${string}`)
+    : (`0x${trimmed}` as `0x${string}`);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(prefixed)) {
+    throw new Error("DEPLOYER_PRIVATE_KEY possui formato hexadecimal inválido.");
+  }
+  return prefixed;
+}
+
+function deriveAdminAccount(chainId: SupportedChainId): Account {
+  const envPk = process.env.DEPLOYER_PRIVATE_KEY?.trim();
+  if (envPk) {
+    return privateKeyToAccount(normalizePrivateKey(envPk));
+  }
+  if (chainId === ANVIL_CHAIN_ID) {
+    return mnemonicToAccount(ANVIL_DEFAULT_MNEMONIC, { addressIndex: 0 });
+  }
+  throw new Error(
+    "DEPLOYER_PRIVATE_KEY não configurado no servidor para esta rede.",
+  );
+}
+
+function derivePersonaAccount(
+  chainId: SupportedChainId,
+  persona: SandboxPersonaId,
+): Account {
+  if (persona === "ADMIN") {
+    return deriveAdminAccount(chainId);
+  }
+
+  const walletIndex = DEMO_WALLET_IDS.indexOf(persona) + 1;
+  if (walletIndex < 1 || walletIndex > 9) {
+    throw new Error(`Persona '${String(persona)}' inválida.`);
+  }
+
+  const envMnemonic = process.env.DEMO_MNEMONIC?.trim();
+  if (envMnemonic) {
+    return mnemonicToAccount(envMnemonic, { addressIndex: walletIndex });
+  }
+  if (chainId === ANVIL_CHAIN_ID) {
+    return mnemonicToAccount(ANVIL_DEFAULT_MNEMONIC, {
+      addressIndex: walletIndex,
+    });
+  }
+
+  throw new Error("DEMO_MNEMONIC não configurado no servidor para esta rede.");
+}
+
+function resolveTokenAddress(
+  chainId: SupportedChainId,
+  token: string,
+): { address: Address; symbol: RegulatedTokenSymbol } | null {
+  const contracts = getContractsForChain(chainId);
+  const upper = token.trim().toUpperCase();
+  if (upper === "EURT" && contracts.eurt) {
+    return { address: contracts.eurt, symbol: "EURt" };
+  }
+  if (upper === "USDT" && contracts.usdt) {
+    return { address: contracts.usdt, symbol: "USDt" };
+  }
+  if (upper === "GBPT" && contracts.gbpt) {
+    return { address: contracts.gbpt, symbol: "GBPt" };
+  }
+  return null;
+}
+
+function resolveWalletOrPersonaAddress(
+  chainId: SupportedChainId,
+  value: unknown,
+): Address | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (isAddress(trimmed)) {
+    return trimmed as Address;
+  }
+  const upper = trimmed.toUpperCase();
+  const demoWallets = getDemoWalletsForChain(chainId);
+  if (demoWallets && upper in demoWallets) {
+    return demoWallets[upper as keyof typeof demoWallets];
+  }
+  return null;
+}
+
+function parseAtomicBigInt(value: unknown): bigint | null {
+  if (typeof value === "bigint") return value >= 0n ? value : null;
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return BigInt(value);
+  }
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    return BigInt(value.trim());
+  }
+  return null;
+}
+
+function parsePositiveId(value: unknown): bigint | null {
+  const parsed = parseAtomicBigInt(value);
+  if (parsed === null || parsed <= 0n) return null;
+  return parsed;
+}
+
+function jsonError(
+  message: string,
+  status = 400,
+  extra?: Partial<SandboxExecuteResponse>,
+) {
+  const payload: SandboxExecuteResponse = {
+    ok: false,
+    txHash: null,
+    receiptStatus: "error",
+    explorerUrl: null,
+    decodedError: null,
+    message,
+    ...extra,
+  };
+  return NextResponse.json(payload, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Handler Principal POST /api/sandbox/execute
+// -----------------------------------------------------------------------------
+export async function POST(req: NextRequest) {
+  // 1. Trava SANDBOX_ENABLED estritamente server-side
+  if (process.env.SANDBOX_ENABLED !== "true") {
+    return jsonError(
+      "Modo Sandbox desabilitado no servidor. Conecte sua própria carteira MetaMask ou habilite SANDBOX_ENABLED=true.",
+      403,
+    );
+  }
+
+  // 2. Rate Limit em memória por IP (20 req/min)
+  const ip = getClientIp(req);
+  const rate = checkRateLimit(ip);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        txHash: null,
+        receiptStatus: "error",
+        explorerUrl: null,
+        decodedError: null,
+        message: `Limite de taxa do Modo Sandbox atingido (20 execuções/minuto). Aguarde ${rate.retryAfterSec}s e tente novamente.`,
+      } satisfies SandboxExecuteResponse,
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSec),
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return jsonError("Corpo JSON inválido.", 400);
+  }
+
+  // 3. Validação estrita de chainId (NUNCA mainnet)
+  const rawChainId = Number(body.chainId);
+  const chain = ALLOWED_CHAIN_MAP[rawChainId];
+  if (!chain) {
+    return jsonError(
+      `Chain ID ${String(body.chainId)} não permitido no Sandbox. Redes autorizadas: 31337, 84532, 11155111.`,
+      400,
+    );
+  }
+  const chainId = rawChainId as SupportedChainId;
+
+  if (!isCoreProtocolDeployed(chainId)) {
+    return jsonError(
+      `Os contratos oficiais do protocolo ainda não estão registrados para a rede ${chain.name} (${chainId}).`,
+      400,
+    );
+  }
+
+  const action = typeof body.action === "string" ? body.action.trim() : "";
+  const contracts = getContractsForChain(chainId);
+
+  const ADMIN_ACTIONS = new Set([
+    "revokeIdentity",
+    "approveIdentity",
+    "renewKyc",
+    "setLockup",
+    "setJurisdictionAllowed",
+    "togglePause",
+  ]);
+
+  const USER_ACTIONS = new Set([
+    "transfer",
+    "auditTransferAttempt",
+    "createOffer",
+    "submitBid",
+    "acceptBid",
+    "cancelOffer",
+    "expireOffer",
+    "cancelBid",
+    "rejectBid",
+    "refundBid",
+  ]);
+
+  if (!ADMIN_ACTIONS.has(action) && !USER_ACTIONS.has(action)) {
+    return jsonError(
+      `Ação '${action || "vazia"}' não está na whitelist oficial do Sandbox.`,
+      400,
+    );
+  }
+
+  const requestedPersona = ADMIN_ACTIONS.has(action)
+    ? ("ADMIN" as SandboxPersonaId)
+    : ((typeof body.persona === "string"
+        ? body.persona.trim().toUpperCase()
+        : action === "auditTransferAttempt"
+          ? "ADMIN"
+          : "W1") as SandboxPersonaId);
+
+  let account: Account;
+  try {
+    account = derivePersonaAccount(chainId, requestedPersona);
+  } catch (err) {
+    return jsonError(
+      err instanceof Error ? err.message : "Falha ao resolver assinante Sandbox.",
+      500,
+    );
+  }
+
+  const rpcUrl = getServerRpcUrl(chainId);
+  const transport = http(rpcUrl, { timeout: 25_000 });
+  const publicClient = createPublicClient({ chain, transport });
+  const walletClient = createWalletClient({ account, chain, transport });
+
+  const tokenSymbolContext =
+    typeof body.token === "string" ? body.token : "EURt";
+
+  // Serializa transações concorrentes por (chainId, signerAddress) com nonce fresco ("pending")
+  return withSignerLock(chainId, account.address, async () => {
+    const getFreshNonce = () =>
+      publicClient.getTransactionCount({
+        address: account.address,
+        blockTag: "pending",
+      });
+
+    const getChainTimestamp = async (): Promise<bigint> => {
+      const latestBlock = await publicClient.getBlock({ blockTag: "latest" });
+      const wallTs = BigInt(Math.floor(Date.now() / 1000));
+      return latestBlock.timestamp > wallTs ? latestBlock.timestamp : wallTs;
+    };
+
+    try {
+      // =======================================================================
+      // 1. TRANSFER (com suporte a forceDirect=true para provar revert on-chain)
+      // =======================================================================
+      if (action === "transfer") {
+        const tokenMeta = resolveTokenAddress(
+          chainId,
+          String(body.token ?? "EURt"),
+        );
+        const to = resolveWalletOrPersonaAddress(chainId, body.to);
+        const amount = parseAtomicBigInt(body.amount);
+        const forceDirect = body.forceDirect === true;
+
+        if (!tokenMeta) return jsonError("Token inválido (use EURt, USDt ou GBPt).");
+        if (!to) return jsonError("Endereço de destino inválido.");
+        if (amount === null) return jsonError("Valor (amount) inválido.");
+
+        // Pré-simulação para capturar Custom Error exato caso reverta
+        let preSimError: unknown = null;
+        try {
+          await publicClient.simulateContract({
+            address: tokenMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "transfer",
+            args: [to, amount],
+            account,
+          });
+        } catch (simErr) {
+          preSimError = simErr;
+          if (!forceDirect) {
+            const decoded = decodeProtocolError(simErr, {
+              tokenSymbol: tokenMeta.symbol,
+            });
+            return NextResponse.json(
+              {
+                ok: false,
+                txHash: null,
+                receiptStatus: "error",
+                explorerUrl: null,
+                decodedError: decoded.translated,
+                errorName: decoded.errorName,
+                message: decoded.translated.messagePtBr,
+              } satisfies SandboxExecuteResponse,
+              { status: 200, headers: { "Cache-Control": "no-store" } },
+            );
+          }
+        }
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: tokenMeta.address,
+          abi: RegulatedTokenAbi,
+          functionName: "transfer",
+          args: [to, amount],
+          nonce,
+          ...(forceDirect ? { gas: 150_000n } : {}),
+        });
+
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+        const explorerUrl = getExplorerTxUrl(chainId, txHash);
+
+        if (receipt.status === "reverted") {
+          const decoded = decodeProtocolError(
+            preSimError ?? new Error("Transaction reverted on-chain"),
+            { tokenSymbol: tokenMeta.symbol },
+          );
+          return NextResponse.json(
+            {
+              ok: false,
+              txHash,
+              receiptStatus: "reverted",
+              explorerUrl,
+              decodedError: decoded.translated,
+              errorName: decoded.errorName,
+              message: `Transação minerada e REVERTIDA on-chain (status = 0): ${decoded.translated.titlePtBr}.`,
+            } satisfies SandboxExecuteResponse,
+            { status: 200, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+
+        return NextResponse.json(
+          {
+            ok: true,
+            txHash,
+            receiptStatus: "success",
+            explorerUrl,
+            decodedError: null,
+            message: `Transferência de ${tokenMeta.symbol} confirmada on-chain com sucesso.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 2. AUDIT TRANSFER ATTEMPT (Camada 2 — emite TransferAttemptBlocked)
+      // =======================================================================
+      if (action === "auditTransferAttempt") {
+        const tokenMeta = resolveTokenAddress(
+          chainId,
+          String(body.token ?? "EURt"),
+        );
+        const from = resolveWalletOrPersonaAddress(chainId, body.from);
+        const to = resolveWalletOrPersonaAddress(chainId, body.to);
+        const amount = parseAtomicBigInt(body.amount);
+
+        if (!tokenMeta) return jsonError("Token inválido.");
+        if (!from || !to) return jsonError("Endereços 'from' e 'to' inválidos.");
+        if (amount === null) return jsonError("Valor (amount) inválido.");
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.complianceEngine!,
+          abi: ComplianceEngineAbi,
+          functionName: "auditTransferAttempt",
+          args: [tokenMeta.address, from, to, amount],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message:
+              receipt.status === "success"
+                ? "Tentativa registrada na trilha auditável on-chain (TransferAttemptBlocked)."
+                : "Falha ao registrar tentativa na trilha de auditoria.",
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 3. CREATE OFFER (verifica allowance -> approve se necessário -> createOffer)
+      // =======================================================================
+      if (action === "createOffer") {
+        const baseMeta = resolveTokenAddress(
+          chainId,
+          String(body.baseToken ?? "EURt"),
+        );
+        const quoteMeta = resolveTokenAddress(
+          chainId,
+          String(body.quoteToken ?? "USDt"),
+        );
+        const baseAmount = parseAtomicBigInt(body.baseAmount);
+        const minPrice = parseAtomicBigInt(body.minPrice);
+        const durationSeconds = parseAtomicBigInt(body.durationSeconds ?? 86400);
+
+        if (!baseMeta || !quoteMeta) return jsonError("Par de tokens inválido.");
+        if (baseAmount === null || baseAmount === 0n) {
+          return jsonError("Quantidade do lote (baseAmount) deve ser maior que zero.");
+        }
+        if (minPrice === null || minPrice === 0n) {
+          return jsonError("Preço mínimo (minPrice) deve ser maior que zero.");
+        }
+        if (durationSeconds === null || durationSeconds < 60n) {
+          return jsonError("Prazo da oferta deve ser de pelo menos 60 segundos.");
+        }
+
+        const marketAddr = contracts.secondaryMarket!;
+        let approvalTxHash: Hash | null = null;
+
+        const currentAllowance = await publicClient.readContract({
+          address: baseMeta.address,
+          abi: RegulatedTokenAbi,
+          functionName: "allowance",
+          args: [account.address, marketAddr],
+        });
+
+        if (currentAllowance < baseAmount) {
+          const approveNonce = await getFreshNonce();
+          approvalTxHash = await walletClient.writeContract({
+            address: baseMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "approve",
+            args: [marketAddr, baseAmount],
+            nonce: approveNonce,
+          });
+          await publicClient.waitForTransactionReceipt({ hash: approvalTxHash });
+        }
+
+        const nowTs = await getChainTimestamp();
+        const expiresAt = nowTs + durationSeconds;
+
+        await publicClient.simulateContract({
+          address: marketAddr,
+          abi: SecondaryMarketAbi,
+          functionName: "createOffer",
+          args: [
+            baseMeta.address,
+            quoteMeta.address,
+            baseAmount,
+            minPrice,
+            expiresAt,
+          ],
+          account,
+        });
+
+        const offerNonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: marketAddr,
+          abi: SecondaryMarketAbi,
+          functionName: "createOffer",
+          args: [
+            baseMeta.address,
+            quoteMeta.address,
+            baseAmount,
+            minPrice,
+            expiresAt,
+          ],
+          nonce: offerNonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            approvalTxHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message:
+              receipt.status === "success"
+                ? `Oferta criada com ativos ${baseMeta.symbol} bloqueados em escrow.`
+                : "Criação da oferta revertida on-chain.",
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 4. SUBMIT BID (calcula totalEscrowed -> approve -> submitBid)
+      // =======================================================================
+      if (action === "submitBid") {
+        const offerId = parsePositiveId(body.offerId);
+        const grossPrice = parseAtomicBigInt(body.grossPrice);
+        const durationSeconds = parseAtomicBigInt(body.durationSeconds ?? 43200);
+
+        if (!offerId) return jsonError("offerId inválido.");
+        if (grossPrice === null || grossPrice === 0n) {
+          return jsonError("Preço bruto (grossPrice) deve ser maior que zero.");
+        }
+        if (durationSeconds === null || durationSeconds < 60n) {
+          return jsonError("Prazo da proposta deve ser de pelo menos 60 segundos.");
+        }
+
+        const marketAddr = contracts.secondaryMarket!;
+        const [offer, feeConfig] = await Promise.all([
+          publicClient.readContract({
+            address: marketAddr,
+            abi: SecondaryMarketAbi,
+            functionName: "getOffer",
+            args: [offerId],
+          }),
+          publicClient.readContract({
+            address: marketAddr,
+            abi: SecondaryMarketAbi,
+            functionName: "getFeeConfig",
+          }),
+        ]);
+
+        if (offer.offerId === 0n) {
+          return jsonError(`Oferta #${offerId.toString()} não encontrada.`);
+        }
+
+        const buyerFeeBps = BigInt(feeConfig[1]);
+        const buyerFee = (grossPrice * buyerFeeBps) / 10_000n;
+        const totalEscrowed = grossPrice + buyerFee;
+
+        let approvalTxHash: Hash | null = null;
+        const currentAllowance = await publicClient.readContract({
+          address: offer.quoteToken,
+          abi: RegulatedTokenAbi,
+          functionName: "allowance",
+          args: [account.address, marketAddr],
+        });
+
+        if (currentAllowance < totalEscrowed) {
+          const approveNonce = await getFreshNonce();
+          approvalTxHash = await walletClient.writeContract({
+            address: offer.quoteToken,
+            abi: RegulatedTokenAbi,
+            functionName: "approve",
+            args: [marketAddr, totalEscrowed],
+            nonce: approveNonce,
+          });
+          await publicClient.waitForTransactionReceipt({ hash: approvalTxHash });
+        }
+
+        const nowTs = await getChainTimestamp();
+        const expiresAt = nowTs + durationSeconds;
+
+        await publicClient.simulateContract({
+          address: marketAddr,
+          abi: SecondaryMarketAbi,
+          functionName: "submitBid",
+          args: [offerId, grossPrice, expiresAt],
+          account,
+        });
+
+        const bidNonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: marketAddr,
+          abi: SecondaryMarketAbi,
+          functionName: "submitBid",
+          args: [offerId, grossPrice, expiresAt],
+          nonce: bidNonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            approvalTxHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message:
+              receipt.status === "success"
+                ? `Proposta enviada com total em escrow (preço bruto + taxa de comprador) para a oferta #${offerId.toString()}.`
+                : "Envio da proposta revertido on-chain.",
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 5. ACCEPT BID (com forceDirect=true + gas: 350_000n para provar revert atômico)
+      // =======================================================================
+      if (action === "acceptBid") {
+        const offerId = parsePositiveId(body.offerId);
+        const bidId = parsePositiveId(body.bidId);
+        const forceDirect = body.forceDirect === true;
+
+        if (!offerId || !bidId) {
+          return jsonError("offerId e bidId válidos são obrigatórios.");
+        }
+
+        const marketAddr = contracts.secondaryMarket!;
+        let preSimError: unknown = null;
+        try {
+          await publicClient.simulateContract({
+            address: marketAddr,
+            abi: SecondaryMarketAbi,
+            functionName: "acceptBid",
+            args: [offerId, bidId],
+            account,
+          });
+        } catch (simErr) {
+          preSimError = simErr;
+          if (!forceDirect) {
+            const decoded = decodeProtocolError(simErr, { tokenSymbol: "EURt" });
+            return NextResponse.json(
+              {
+                ok: false,
+                txHash: null,
+                receiptStatus: "error",
+                explorerUrl: null,
+                decodedError: decoded.translated,
+                errorName: decoded.errorName,
+                message: decoded.translated.messagePtBr,
+              } satisfies SandboxExecuteResponse,
+              { status: 200, headers: { "Cache-Control": "no-store" } },
+            );
+          }
+        }
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: marketAddr,
+          abi: SecondaryMarketAbi,
+          functionName: "acceptBid",
+          args: [offerId, bidId],
+          nonce,
+          ...(forceDirect ? { gas: 350_000n } : {}),
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+        const explorerUrl = getExplorerTxUrl(chainId, txHash);
+
+        if (receipt.status === "reverted") {
+          const decoded = decodeProtocolError(
+            preSimError ?? new Error("acceptBid reverted atomically on-chain"),
+            { tokenSymbol: "EURt" },
+          );
+          return NextResponse.json(
+            {
+              ok: false,
+              txHash,
+              receiptStatus: "reverted",
+              explorerUrl,
+              decodedError: decoded.translated,
+              errorName: decoded.errorName,
+              message: `Aceite atômico DvP REVERTIDO on-chain (status = 0): ${decoded.translated.titlePtBr}. Nenhum ativo foi trocado.`,
+            } satisfies SandboxExecuteResponse,
+            { status: 200, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+
+        return NextResponse.json(
+          {
+            ok: true,
+            txHash,
+            receiptStatus: "success",
+            explorerUrl,
+            decodedError: null,
+            message: `Liquidação atômica DvP concluída para Oferta #${offerId.toString()} / Proposta #${bidId.toString()}.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 6. LIFECYCLE DO MERCADO: cancelOffer, expireOffer, cancelBid, rejectBid, refundBid
+      // =======================================================================
+      if (
+        action === "cancelOffer" ||
+        action === "expireOffer" ||
+        action === "cancelBid" ||
+        action === "rejectBid" ||
+        action === "refundBid"
+      ) {
+        const marketAddr = contracts.secondaryMarket!;
+        const targetId =
+          action === "cancelOffer" || action === "expireOffer"
+            ? parsePositiveId(body.offerId)
+            : parsePositiveId(body.bidId);
+
+        if (!targetId) {
+          return jsonError("Identificador numérico (offerId/bidId) inválido.");
+        }
+
+        await publicClient.simulateContract({
+          address: marketAddr,
+          abi: SecondaryMarketAbi,
+          functionName: action,
+          args: [targetId],
+          account,
+        });
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: marketAddr,
+          abi: SecondaryMarketAbi,
+          functionName: action,
+          args: [targetId],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        const actionLabels: Record<string, string> = {
+          cancelOffer: `Oferta #${targetId.toString()} cancelada e saldo devolvido do escrow.`,
+          expireOffer: `Oferta #${targetId.toString()} marcada como expirada e saldo devolvido.`,
+          cancelBid: `Proposta #${targetId.toString()} cancelada e escrow estornado ao comprador.`,
+          rejectBid: `Proposta #${targetId.toString()} rejeitada pelo vendedor.`,
+          refundBid: `Escrow da proposta #${targetId.toString()} reembolsado integralmente.`,
+        };
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: actionLabels[action] ?? "Ação concluída no mercado secundário.",
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 7. AÇÕES ADMINISTRATIVAS DE DEMO (COMPLIANCE_ROLE / GOVERNANCE_ROLE)
+      // =======================================================================
+      if (action === "revokeIdentity") {
+        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
+        if (!wallet) return jsonError("Carteira alvo inválida.");
+        const reason =
+          typeof body.reason === "string" && body.reason.trim().length > 0
+            ? body.reason.trim().slice(0, 64)
+            : "SANDBOX_DEMO_REVOCATION";
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.identityRegistry!,
+          abi: IdentityRegistryAbi,
+          functionName: "revokeIdentity",
+          args: [wallet, reason],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: "Carteira revogada imediatamente no IdentityRegistry.",
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (action === "approveIdentity") {
+        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
+        if (!wallet) return jsonError("Carteira alvo inválida.");
+
+        const jurisdiction = Number(body.jurisdiction ?? 76);
+        if (!Number.isInteger(jurisdiction) || jurisdiction <= 0 || jurisdiction > 65535) {
+          return jsonError("Código de jurisdição ISO inválido (1..65535).");
+        }
+
+        const nowTs = await getChainTimestamp();
+        const lockupSeconds = parseAtomicBigInt(body.lockupSeconds ?? 0) ?? 0n;
+        const kycDays = parseAtomicBigInt(body.kycDays ?? 365) ?? 365n;
+        const lockupUntil = lockupSeconds > 0n ? nowTs + lockupSeconds : 0n;
+        const kycExpiresAt = nowTs + (kycDays > 0n ? kycDays : 365n) * 86_400n;
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.identityRegistry!,
+          abi: IdentityRegistryAbi,
+          functionName: "setIdentity",
+          args: [wallet, jurisdiction, lockupUntil, kycExpiresAt],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: `Carteira aprovada/reabilitada (ISO ${jurisdiction}, KYC +${kycDays.toString()}d).`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (action === "renewKyc") {
+        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
+        if (!wallet) return jsonError("Carteira alvo inválida.");
+
+        const nowTs = await getChainTimestamp();
+        const kycDays = parseAtomicBigInt(body.kycDays ?? 365) ?? 365n;
+        const newKycExpiresAt = nowTs + (kycDays > 0n ? kycDays : 365n) * 86_400n;
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.identityRegistry!,
+          abi: IdentityRegistryAbi,
+          functionName: "renewKyc",
+          args: [wallet, newKycExpiresAt],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: `KYC renovado por +${kycDays.toString()} dias com sucesso.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (action === "setLockup") {
+        const wallet = resolveWalletOrPersonaAddress(chainId, body.wallet);
+        if (!wallet) return jsonError("Carteira alvo inválida.");
+
+        const lockupSeconds = parseAtomicBigInt(body.lockupSeconds ?? 0);
+        if (lockupSeconds === null) return jsonError("Duração de carência inválida.");
+
+        const nowTs = await getChainTimestamp();
+        const newLockupUntil = lockupSeconds > 0n ? nowTs + lockupSeconds : 0n;
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.identityRegistry!,
+          abi: IdentityRegistryAbi,
+          functionName: "setLockup",
+          args: [wallet, newLockupUntil],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message:
+              lockupSeconds > 0n
+                ? "Período de carência aplicado na carteira."
+                : "Carência zerada (liberada) na carteira.",
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (action === "setJurisdictionAllowed") {
+        const jurisdiction = Number(body.jurisdiction);
+        const allowed = Boolean(body.allowed);
+        if (!Number.isInteger(jurisdiction) || jurisdiction <= 0 || jurisdiction > 65535) {
+          return jsonError("Código de jurisdição ISO inválido (1..65535).");
+        }
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.identityRegistry!,
+          abi: IdentityRegistryAbi,
+          functionName: "setJurisdictionAllowed",
+          args: [jurisdiction, allowed],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: `Jurisdição ISO ${jurisdiction} ${allowed ? "habilitada" : "bloqueada"} na política global.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (action === "togglePause") {
+        const tokenMeta = resolveTokenAddress(
+          chainId,
+          String(body.token ?? "EURt"),
+        );
+        if (!tokenMeta) return jsonError("Token inválido (use EURt, USDt ou GBPt).");
+        const shouldPause = Boolean(body.paused);
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: tokenMeta.address,
+          abi: RegulatedTokenAbi,
+          functionName: shouldPause ? "pause" : "unpause",
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            message: shouldPause
+              ? `Ativo ${tokenMeta.symbol} pausado globalmente por medida de segurança.`
+              : `Movimentações de ${tokenMeta.symbol} retomadas com sucesso.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      return jsonError("Ação não reconhecida.", 400);
+    } catch (err) {
+      const decoded = decodeProtocolError(err, {
+        tokenSymbol: tokenSymbolContext,
+      });
+
+      const lowerMsg = decoded.rawMessage.toLowerCase();
+      if (lowerMsg.includes("insufficient funds")) {
+        return NextResponse.json(
+          {
+            ok: false,
+            txHash: null,
+            receiptStatus: "error",
+            explorerUrl: null,
+            decodedError: null,
+            message: `A carteira Sandbox ${requestedPersona} (${account.address.slice(0, 8)}...) não possui saldo suficiente de ETH de testnet para pagar o gás da transação.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      return NextResponse.json(
+        {
+          ok: false,
+          txHash: null,
+          receiptStatus: "error",
+          explorerUrl: null,
+          decodedError: decoded.translated,
+          errorName: decoded.errorName,
+          message: decoded.translated.messagePtBr || decoded.rawMessage,
+        } satisfies SandboxExecuteResponse,
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+  });
+}

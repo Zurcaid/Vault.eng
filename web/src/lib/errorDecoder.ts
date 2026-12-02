@@ -1,0 +1,365 @@
+import {
+  ComplianceErrorCode,
+  translateCustomError,
+  type TranslatedFailureItem,
+  type TranslationOptions,
+} from "@rwa/shared";
+import { BaseError, decodeErrorResult, isHex, type Abi, type Hex } from "viem";
+import {
+  ComplianceEngineAbi,
+  IdentityRegistryAbi,
+  RegulatedTokenAbi,
+  SecondaryMarketAbi,
+} from "@/abi";
+
+/**
+ * ABI combinado dos contratos principais do protocolo para decodificação unificada de Custom Errors.
+ */
+export const PROTOCOL_COMBINED_ABI = [
+  ...RegulatedTokenAbi,
+  ...ComplianceEngineAbi,
+  ...SecondaryMarketAbi,
+  ...IdentityRegistryAbi,
+] as const;
+
+export interface DecodedProtocolError {
+  translated: TranslatedFailureItem;
+  errorName: string | null;
+  rawData: Hex | null;
+  isUserRejected: boolean;
+  rawMessage: string;
+}
+
+interface AbiErrorDef {
+  type: "error";
+  name: string;
+  inputs?: readonly { name?: string; type: string }[];
+}
+
+const EXTRA_CONTRACT_ERRORS: Readonly<
+  Record<
+    string,
+    { ruleName: string; titlePtBr: string; messagePtBr: string; actionPtBr: string }
+  >
+> = {
+  InvalidWalletAddress: {
+    ruleName: "Registro de Identidades",
+    titlePtBr: "Endereço de carteira inválido",
+    messagePtBr: "O endereço EVM informado é inválido ou zero.",
+    actionPtBr: "Informe um endereço EVM válido diferente de 0x0000...0000.",
+  },
+  InvalidJurisdiction: {
+    ruleName: "Registro de Identidades",
+    titlePtBr: "Código de jurisdição inválido",
+    messagePtBr: "O código ISO de jurisdição informado não é permitido (código 0 é proibido).",
+    actionPtBr: "Informe um código ISO numérico válido (ex.: 76 Brasil, 620 Portugal, 276 Alemanha).",
+  },
+  InvalidKycExpiration: {
+    ruleName: "Registro de Identidades",
+    titlePtBr: "Validade do KYC inválida",
+    messagePtBr: "A data de expiração do KYC precisa ser posterior ao timestamp atual da rede.",
+    actionPtBr: "Defina uma validade futura (ex.: +365 dias).",
+  },
+  IdentityNotRegistered: {
+    ruleName: "Registro de Identidades",
+    titlePtBr: "Carteira ainda não cadastrada",
+    messagePtBr: "Esta carteira ainda não possui registro técnico no IdentityRegistry.",
+    actionPtBr: "Utilize 'Aprovar / Cadastrar' (setIdentity) antes de renovar KYC ou alterar carência.",
+  },
+  EmptyReason: {
+    ruleName: "Governança & Auditoria",
+    titlePtBr: "Motivo técnico obrigatório",
+    messagePtBr: "A ação administrativa exige um código ou motivo técnico não vazio para trilha de auditoria.",
+    actionPtBr: "Informe um motivo técnico sem dados pessoais (ex.: DEMO_REVOKED_WALLET).",
+  },
+  AccessControlUnauthorizedAccount: {
+    ruleName: "Controle de Acesso (RBAC)",
+    titlePtBr: "Carteira sem permissão administrativa",
+    messagePtBr: "A carteira assinante não possui o papel (COMPLIANCE_ROLE ou GOVERNANCE_ROLE) exigido por esta operação.",
+    actionPtBr: "Use o Modo Sandbox com perfil Admin/Compliance ou conecte a carteira deployer autorizada.",
+  },
+  ERC20InsufficientBalance: {
+    ruleName: "Saldo ERC-20",
+    titlePtBr: "Saldo disponível insuficiente",
+    messagePtBr: "A carteira remetente não possui saldo disponível suficiente para completar a operação.",
+    actionPtBr: "Reduza o valor ou verifique se parte do saldo está retida em escrow no Mercado Secundário.",
+  },
+  ERC20InsufficientAllowance: {
+    ruleName: "Aprovação ERC-20",
+    titlePtBr: "Allowance insuficiente para o escrow",
+    messagePtBr: "É necessário aprovar (approve) o contrato SecondaryMarket antes de bloquear ativos em escrow.",
+    actionPtBr: "Confirme a etapa de aprovação de saldo e repita a operação.",
+  },
+  EnforcedPause: {
+    ruleName: "Pausa Emergencial",
+    titlePtBr: "Contrato pausado",
+    messagePtBr: "O contrato encontra-se pausado pela governança.",
+    actionPtBr: "Despause o ativo no Simulador de Compliance antes de movimentá-lo.",
+  },
+  ExpectedPause: {
+    ruleName: "Pausa Emergencial",
+    titlePtBr: "Contrato não está pausado",
+    messagePtBr: "O ativo já está ativo e não precisa ser despausado.",
+    actionPtBr: "Atualize o painel para sincronizar o estado atual.",
+  },
+};
+
+function findErrorInputs(errorName: string): readonly { name?: string }[] {
+  for (const entry of PROTOCOL_COMBINED_ABI as unknown as readonly AbiErrorDef[]) {
+    if (entry.type === "error" && entry.name === errorName) {
+      return entry.inputs ?? [];
+    }
+  }
+  return [];
+}
+
+function mapArgsByName(
+  errorName: string,
+  rawArgs: readonly unknown[] | undefined,
+): Record<string, unknown> {
+  if (!rawArgs || rawArgs.length === 0) return {};
+  const inputs = findErrorInputs(errorName);
+  const mapped: Record<string, unknown> = {};
+  rawArgs.forEach((value, index) => {
+    const paramName = inputs[index]?.name;
+    if (paramName) {
+      mapped[paramName] = value;
+    }
+  });
+  return mapped;
+}
+
+/**
+ * Extrai recursivamente payload hexadecimal de revert (`0x...`) a partir de erros `viem`, MetaMask ou JSON-RPC.
+ */
+export function extractRevertData(error: unknown, depth = 0): Hex | null {
+  if (!error || depth > 8) return null;
+
+  if (typeof error === "string") {
+    const trimmed = error.trim();
+    if (isHex(trimmed) && trimmed.length >= 10) {
+      return trimmed;
+    }
+    const match = trimmed.match(/0x[0-9a-fA-F]{8,}/);
+    if (match && isHex(match[0])) {
+      return match[0];
+    }
+    return null;
+  }
+
+  if (typeof error !== "object") return null;
+
+  const obj = error as Record<string, unknown>;
+
+  // Caso clássico do viem: `data` como Hex direto ou objeto `{ data: Hex }`
+  if (typeof obj.data === "string" && isHex(obj.data) && obj.data.length >= 10) {
+    return obj.data;
+  }
+  if (obj.data && typeof obj.data === "object") {
+    const nestedData = extractRevertData(obj.data, depth + 1);
+    if (nestedData) return nestedData;
+  }
+
+  if (typeof obj.raw === "string" && isHex(obj.raw) && obj.raw.length >= 10) {
+    return obj.raw;
+  }
+
+  if (obj.cause) {
+    const fromCause = extractRevertData(obj.cause, depth + 1);
+    if (fromCause) return fromCause;
+  }
+
+  if (obj.error) {
+    const fromInner = extractRevertData(obj.error, depth + 1);
+    if (fromInner) return fromInner;
+  }
+
+  // Fallback textual apenas em campos específicos (`details` / `shortMessage` / `message`)
+  for (const field of ["details", "shortMessage", "message"] as const) {
+    const val = obj[field];
+    if (typeof val === "string") {
+      // Evita capturar endereços (42 chars) ou txHash (66 chars) sem contexto de revert
+      const customMatch = val.match(
+        /(?:data[:=\s"]+|revert(?:ed)?[^0]*|custom error[^0]*)(0x[0-9a-fA-F]{8,})/i,
+      );
+      if (customMatch && isHex(customMatch[1])) {
+        return customMatch[1];
+      }
+    }
+  }
+
+  return null;
+}
+
+function isUserRejectedError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const obj = error as Record<string, unknown>;
+  if (obj.code === 4001 || obj.name === "UserRejectedRequestError") return true;
+  const msg = String(obj.shortMessage ?? obj.message ?? "").toLowerCase();
+  if (
+    msg.includes("user rejected") ||
+    msg.includes("user denied") ||
+    msg.includes("rejected the request")
+  ) {
+    return true;
+  }
+  if (obj.cause) return isUserRejectedError(obj.cause);
+  return false;
+}
+
+function extractRawMessage(error: unknown): string {
+  if (!error) return "Erro desconhecido";
+  if (error instanceof BaseError) {
+    return error.shortMessage || error.message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
+
+/**
+ * Decodifica qualquer erro de contrato/RPC/MetaMask em um diagnóstico amigável em português
+ * utilizando `viem.decodeErrorResult` + `@rwa/shared.translateCustomError`.
+ */
+export function decodeProtocolError(
+  error: unknown,
+  context: TranslationOptions = {},
+): DecodedProtocolError {
+  const rawMessage = extractRawMessage(error);
+
+  if (isUserRejectedError(error)) {
+    return {
+      translated: {
+        code: ComplianceErrorCode.OK,
+        id: "USER_REJECTED",
+        bitHex: "0x0000",
+        customErrorName: null,
+        ruleName: "Assinatura da Carteira",
+        titlePtBr: "Assinatura cancelada pelo usuário",
+        messagePtBr: "Você cancelou a confirmação da transação na sua carteira.",
+        actionPtBr: "Clique novamente no botão de execução caso deseje assinar a operação.",
+      },
+      errorName: null,
+      rawData: null,
+      isUserRejected: true,
+      rawMessage,
+    };
+  }
+
+  // 1. Tenta decodificar data hexadecimal via ABI combinado
+  const rawData = extractRevertData(error);
+  if (rawData) {
+    try {
+      const decoded = decodeErrorResult({
+        abi: PROTOCOL_COMBINED_ABI as unknown as Abi,
+        data: rawData,
+      });
+      const argsMap = mapArgsByName(decoded.errorName, decoded.args);
+
+      const extra = EXTRA_CONTRACT_ERRORS[decoded.errorName];
+      if (extra) {
+        return {
+          translated: {
+            code: ComplianceErrorCode.OK,
+            id: decoded.errorName,
+            bitHex: "0x0000",
+            customErrorName: decoded.errorName,
+            ...extra,
+          },
+          errorName: decoded.errorName,
+          rawData,
+          isUserRejected: false,
+          rawMessage,
+        };
+      }
+
+      const translated = translateCustomError(decoded.errorName, argsMap, context);
+      return {
+        translated,
+        errorName: decoded.errorName,
+        rawData,
+        isUserRejected: false,
+        rawMessage,
+      };
+    } catch {
+      // Continua para detecção textual de Custom Error já decodificado pelo viem
+    }
+  }
+
+  // 2. Se o próprio viem já trouxe `errorName` no objeto `cause.data` ou na mensagem
+  const knownErrorNames = [
+    "TokenPaused",
+    "ZeroTransferAmount",
+    "SenderNotRegistered",
+    "SenderRevoked",
+    "SenderKycExpired",
+    "RecipientNotRegistered",
+    "RecipientRevoked",
+    "RecipientKycExpired",
+    "SenderJurisdictionBlocked",
+    "RecipientJurisdictionBlocked",
+    "SenderLockupActive",
+    "ConcentrationLimitExceeded",
+    "ReserveAttestationInvalid",
+    "OfferNotFound",
+    "OfferNotOpen",
+    "OfferExpired",
+    "OfferNotYetExpired",
+    "BidNotFound",
+    "BidNotOpen",
+    "BidExpired",
+    "BidMismatchOffer",
+    "SelfTradeNotAllowed",
+    "UnauthorizedMarketAction",
+    "InvalidExpiration",
+    "UnsupportedTokenPair",
+    "BidBelowMinPrice",
+    "InvalidFeeConfiguration",
+    "InvalidAddress",
+    "ZeroAmount",
+    ...Object.keys(EXTRA_CONTRACT_ERRORS),
+  ];
+
+  for (const name of knownErrorNames) {
+    if (rawMessage.includes(name)) {
+      const extra = EXTRA_CONTRACT_ERRORS[name];
+      if (extra) {
+        return {
+          translated: {
+            code: ComplianceErrorCode.OK,
+            id: name,
+            bitHex: "0x0000",
+            customErrorName: name,
+            ...extra,
+          },
+          errorName: name,
+          rawData,
+          isUserRejected: false,
+          rawMessage,
+        };
+      }
+      return {
+        translated: translateCustomError(name, {}, context),
+        errorName: name,
+        rawData,
+        isUserRejected: false,
+        rawMessage,
+      };
+    }
+  }
+
+  // 3. Fallback genérico amigável
+  return {
+    translated: translateCustomError("", {}, context),
+    errorName: null,
+    rawData,
+    isUserRejected: false,
+    rawMessage,
+  };
+}
