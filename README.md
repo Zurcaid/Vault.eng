@@ -30,10 +30,10 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 ## Passo a Passo até a Entrega
 
 ### Fase 1: Modelagem e Regras de Negócio (Antes do Código)
-- [ ] Definir as **4 regras de transferência** e sua ordem exata de avaliação (ex.: carteira aprovada → jurisdição → carência → limite de concentração), especificando unidades e fronteiras.
-- [ ] Criar a **matriz de decisões** mapeando `Código de Erro` → `Regra acionada` → `Mensagem em português` → `Ação sugerida` (incluindo cenários com múltiplas falhas).
-- [ ] Elaborar a **regra econômica** do mercado secundário com exemplo numérico aberto: cotação de tela, spread da plataforma, penalidade de saída antecipada e justificativa de atratividade do mercado.
-- [ ] Documentar o modelo de privacidade (como o KYC ocorre off-chain e apenas o status técnico vai on-chain).
+- [X] Definir as **4 regras de transferência** e sua ordem exata de avaliação (ex.: carteira aprovada → jurisdição → carência → limite de concentração), especificando unidades e fronteiras.
+- [X] Criar a **matriz de decisões** mapeando `Código de Erro` → `Regra acionada` → `Mensagem em português` → `Ação sugerida` (incluindo cenários com múltiplas falhas).
+- [X] Elaborar a **regra econômica** do mercado secundário com exemplo numérico aberto: cotação de tela, spread da plataforma, penalidade de saída antecipada e justificativa de atratividade do mercado.
+- [X] Documentar o modelo de privacidade (como o KYC ocorre off-chain e apenas o status técnico vai on-chain).
 
 ### Fase 2: Configuração do Ambiente
 - [ ] Estruturar o repositório com `/contracts` (Foundry) e `/web` (Next.js).
