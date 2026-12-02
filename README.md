@@ -14,28 +14,10 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 ## Deploy e Endereços On-Chain — Base Sepolia (`84532`)
 
 - **Status:** **Concluído e Verificado na Base Sepolia (`84532`)** — 7/7 contratos verificados no Basescan (Etherscan API v2) e Sourcify, Seed `W1..W9` concluído, Provas 1–4 e Provas B1–B2 (`status = 0x0`) mineradas on-chain (`deployedBlock = 66607089`).
-- **Interface Web Pública (Vercel):** `_A preencher com a URL pública da Vercel após publicação_`
+- **Aplicação Web Pública (Vercel):** [https://vault-eng.vercel.app](https://vault-eng.vercel.app)
 - **Provas On-Chain, Carteiras `W1..W9` e Recibos Completos:** [`docs/06-deploy-e-provas-onchain.md`](./docs/06-deploy-e-provas-onchain.md)
 
 | Contrato | Papel | Endereço (Base Sepolia `84532`) | Basescan (Código Verificado) |
-|---|---|---|---|
-| **IdentityRegistry** | Registro técnico KYC / Jurisdição / Carência (Zero PII) | `0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd#code) |
-| **ComplianceEngine** | Motor determinístico v1 (4 regras + `failureMask`) | `0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac#code) |
-| **RegulatedToken (`EURt`)** | Euro Tokenizado (`6` decimais) | `0x20829E13B2b589413A92E312f8C92D3713623e0b` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x20829E13B2b589413A92E312f8C92D3713623e0b#code) |
-| **RegulatedToken (`USDt`)** | Dólar Tokenizado (`6` decimais) | `0xbB0F74251adB44a0106AD8a988C2aeec056f8406` | [Verificado no Basescan](https://sepolia.basescan.org/address/0xbB0F74251adB44a0106AD8a988C2aeec056f8406#code) |
-| **RegulatedToken (`GBPt`)** | Libra Tokenizada (`6` decimais) | `0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f#code) |
-| **SecondaryMarket** | Escrow + Liquidação Atômica DvP (`50/50/50 bps`) | `0x394387B3F4732d64602BF8e0DA257f950476e61c` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x394387B3F4732d64602BF8e0DA257f950476e61c#code) |
-| **ReserveAttestation** | Prova de Lastro + Pausa Automática (Fase 8) | `0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8#code) |
-
----
-
-## Deploy e Endereços On-Chain — Base Sepolia (`84532`)
-
-* **Status do Protocolo:** **Concluído e Verificado na Base Sepolia (Chain ID `84532`)** — 7/7 contratos verificados no Basescan (Etherscan API v2) e Sourcify (`deployedBlock: 66607089`).
-* **Aplicação Web Pública (Vercel):** `_A preencher após publicação na Vercel_`
-* **Provas On-Chain (Provas 1–4, Reverts B1–B2 `status = 0x0` e `W1..W9`):** consulte o registro completo em [`docs/06-deploy-e-provas-onchain.md`](./docs/06-deploy-e-provas-onchain.md).
-
-| Contrato | Papel | Endereço (Base Sepolia `84532`) | Verificação / Basescan |
 |---|---|---|---|
 | **IdentityRegistry** | Registro técnico KYC / Jurisdição / Carência (Zero PII) | `0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd#code) |
 | **ComplianceEngine** | Motor determinístico v1 (4 regras + `failureMask`) | `0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac#code) |
