@@ -20,7 +20,8 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 │   ├── 01-regras-e-compliance.md    # As 4 regras on-chain, fronteiras, carteiras W1..W9 e LGPD
 │   ├── 02-matriz-decisoes.md        # Códigos 0..13, bitmask, 16 erros de mercado e cenários M1..M6
 │   ├── 03-modelo-economico.md       # Penalidade linear, Corredor Ganha-Ganha e máquina de estados DvP
-│   └── 04-governanca-e-auditoria.md # RBAC (AccessControl v5), upgrade ERC-165 e trilha de bloqueios
+│   ├── 04-governanca-e-auditoria.md # RBAC (AccessControl v5), upgrade ERC-165 e trilha de bloqueios
+│   └── 05-invariantes-e-testes.md   # Catálogo formal INV-01..INV-07, stateless fuzzing e evidências Foundry
 ├── shared/                          # Pacote interno "@rwa/shared" (catálogo de erros + cálculo econômico)
 ├── contracts/                       # Workspace Foundry (Solidity 0.8.24 / cancun + OpenZeppelin v5.1.0)
 ├── web/                             # Frontend Next.js 15 (App Router + Tailwind v4 + wagmi v2 + viem)
@@ -102,11 +103,11 @@ Comandos úteis adicionais:
 - [X] Garantir revalidação obrigatória de remetente e destinatário no momento do aceite (tratando carteiras revogadas ou expiradas entre oferta e liquidação).
 - [X] Emitir eventos completos (`OfferCreated`, `BidSubmitted`, `OfferSettled`, `OfferCancelled`, `BidRefunded`) para histórico auditável.
 
-### Fase 5: Testes Automatizados (Unitários e Invariantes)
-- [ ] Provisionar as 9 carteiras sintéticas (`W1..W9`) definidas em `TestWallets.sol`.
-- [ ] Escrever testes unitários para cada regra isolada e combinada (`M1..M6`), cobrindo fronteiras exatas e chamadas diretas a `transfer` e `transferFrom`.
-- [ ] Testar cenários críticos do mercado secundário: revogação entre oferta e aceite, tentativa de liquidação dupla, aceites concorrentes e expiração.
-- [ ] Implementar testes de invariantes/fuzzing no Foundry (conservação de saldos, liquidação única por oferta, bloqueio absoluto de destinatários inelegíveis).
+### Fase 5: Testes Automatizados (Unitários, Fuzzing e Invariantes)
+- [X] Provisionar as 9 carteiras sintéticas (`W1..W9`) definidas em `TestWallets.sol`.
+- [X] Escrever testes unitários para cada regra isolada e combinada (`M1..M6`), cobrindo fronteiras exatas e chamadas diretas a `transfer` e `transferFrom`.
+- [X] Testar cenários críticos do mercado secundário: revogação entre oferta e aceite, tentativa de liquidação dupla, aceites concorrentes e expiração.
+- [X] Implementar testes de *stateless fuzzing* (`ComplianceFuzz.t.sol`, `EconomicsFuzz.t.sol`) e invariantes *stateful* com Handler (`ProtocolHandler.sol`, `ProtocolInvariants.t.sol`) documentados em [`docs/05-invariantes-e-testes.md`](./docs/05-invariantes-e-testes.md).
 
 ### Fase 6: Publicação em Testnet e Evidências
 - [ ] Obter ETH de teste via *faucet* (Base Sepolia L2 principal / Ethereum Sepolia L1 reserva).
