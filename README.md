@@ -97,10 +97,10 @@ Comandos úteis adicionais:
 - [X] Manter no `RegulatedToken` o gancho opcional (`reserveAttestation` começando em `address(0)`) e upgrade versionável via ERC-165 (`setComplianceEngine`).
 
 ### Fase 4: Mercado Secundário
-- [ ] Modelar ofertas (`Offer`) e propostas (`Bid`) com estados claros: `OPEN`, `SETTLED`, `CANCELLED` e `EXPIRED`.
-- [ ] Implementar liquidação atômica protegida com `ReentrancyGuard` e padrão *Checks-Effects-Interactions* (evitando liquidação dupla).
-- [ ] Garantir revalidação obrigatória de remetente e destinatário no momento do aceite (tratando carteiras revogadas ou expiradas entre oferta e liquidação).
-- [ ] Emitir eventos completos (`OfferCreated`, `BidSubmitted`, `OfferSettled`, `OfferCancelled`, `BidRefunded`) para histórico auditável.
+- [X] Modelar ofertas (`Offer`) e propostas (`Bid`) com estados claros: `OPEN`, `SETTLED`, `CANCELLED` e `EXPIRED`.
+- [X] Implementar liquidação atômica protegida com `ReentrancyGuard` e padrão *Checks-Effects-Interactions* (evitando liquidação dupla).
+- [X] Garantir revalidação obrigatória de remetente e destinatário no momento do aceite (tratando carteiras revogadas ou expiradas entre oferta e liquidação).
+- [X] Emitir eventos completos (`OfferCreated`, `BidSubmitted`, `OfferSettled`, `OfferCancelled`, `BidRefunded`) para histórico auditável.
 
 ### Fase 5: Testes Automatizados (Unitários e Invariantes)
 - [ ] Provisionar as 9 carteiras sintéticas (`W1..W9`) definidas em `TestWallets.sol`.
