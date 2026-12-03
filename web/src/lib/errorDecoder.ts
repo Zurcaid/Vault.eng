@@ -8,6 +8,7 @@ import { BaseError, decodeErrorResult, isHex, type Abi, type Hex } from "viem";
 import {
   ComplianceEngineAbi,
   IdentityRegistryAbi,
+  ProtocolTimelockAbi,
   RegulatedTokenAbi,
   ReserveAttestationAbi,
   SecondaryMarketAbi,
@@ -22,6 +23,7 @@ export const PROTOCOL_COMBINED_ABI = [
   ...SecondaryMarketAbi,
   ...IdentityRegistryAbi,
   ...ReserveAttestationAbi,
+  ...ProtocolTimelockAbi,
 ] as const;
 
 export interface DecodedProtocolError {
@@ -78,9 +80,83 @@ const EXTRA_CONTRACT_ERRORS: Readonly<
     ruleName: "Controle de Acesso (RBAC)",
     titlePtBr: "Carteira sem permissão administrativa",
     messagePtBr:
-      "A carteira assinante não possui o papel (COMPLIANCE_ROLE, GOVERNANCE_ROLE ou ATTESTER_ROLE) exigido por esta operação.",
+      "A carteira assinante não possui o papel segregado (COMPLIANCE_ROLE, ISSUER_ROLE, GOVERNANCE_ROLE via Timelock, PAUSER_ROLE ou ATTESTER_ROLE) exigido por esta operação.",
     actionPtBr:
-      "Use o Modo Sandbox com perfil Admin/Compliance ou conecte a carteira deployer autorizada.",
+      "Use o Modo Sandbox (roteado automaticamente para o papel segregado correto) ou execute via ProtocolTimelock / carteira autorizada.",
+  },
+  AccessControlEnforcedDefaultAdminDelay: {
+    ruleName: "Governança — Admin em 2 Etapas",
+    titlePtBr: "Atraso obrigatório de transferência de Admin ativo",
+    messagePtBr:
+      "A transferência de DEFAULT_ADMIN_ROLE exige aguardar o período de segurança (48h) antes da aceitação final.",
+    actionPtBr:
+      "Aguarde o vencimento do prazo agendado antes de chamar acceptDefaultAdminTransfer.",
+  },
+  AccessControlInvalidDefaultAdmin: {
+    ruleName: "Governança — Admin em 2 Etapas",
+    titlePtBr: "Endereço de administrador padrão inválido",
+    messagePtBr:
+      "O endereço informado para DEFAULT_ADMIN_ROLE não pode ser zero (0x0000...0000).",
+    actionPtBr: "Informe um endereço válido (ex.: Multisig Safe).",
+  },
+  TimelockUnexpectedOperationState: {
+    ruleName: "Governança — Timelock",
+    titlePtBr: "Operação ainda em atraso de segurança ou já executada",
+    messagePtBr:
+      "Esta operação do ProtocolTimelock ainda não completou o tempo mínimo de espera (delay) ou já foi executada/cancelada anteriormente.",
+    actionPtBr:
+      "Aguarde a contagem regressiva do Timelock chegar a zero e tente executar novamente.",
+  },
+  TimelockInsufficientDelay: {
+    ruleName: "Governança — Timelock",
+    titlePtBr: "Delay abaixo do mínimo exigido pelo Timelock",
+    messagePtBr:
+      "O atraso informado no agendamento é menor que o minDelay configurado no ProtocolTimelock.",
+    actionPtBr:
+      "Utilize um atraso maior ou igual ao minDelay ativo na rede.",
+  },
+  TimelockUnauthorizedCaller: {
+    ruleName: "Governança — Timelock",
+    titlePtBr: "Chamador não autorizado no Timelock",
+    messagePtBr:
+      "Apenas contas com PROPOSER_ROLE / EXECUTOR_ROLE no ProtocolTimelock podem agendar ou executar operações estruturais.",
+    actionPtBr:
+      "Use o Modo Sandbox (papel GOVERNANCE) ou conecte a carteira autorizada do Timelock.",
+  },
+  InvalidConcentrationBps: {
+    ruleName: "Configuração de Compliance",
+    titlePtBr: "Limite de concentração inválido",
+    messagePtBr:
+      "O teto de concentração deve estar entre 1 bps (0,01%) e 10.000 bps (100%).",
+    actionPtBr: "Informe um percentual válido (ex.: 20% = 2.000 bps).",
+  },
+  InvalidComplianceEngine: {
+    ruleName: "Upgrade de Compliance",
+    titlePtBr: "Novo motor de compliance incompatível",
+    messagePtBr:
+      "O contrato informado é inválido ou não implementa a interface ERC-165 IComplianceEngine.",
+    actionPtBr: "Verifique o endereço do contrato ComplianceEngine implantado.",
+  },
+  SameComplianceEngine: {
+    ruleName: "Upgrade de Compliance",
+    titlePtBr: "Motor de compliance já está ativo",
+    messagePtBr:
+      "O endereço informado já é o ComplianceEngine atualmente vinculado ao token.",
+    actionPtBr: "Informe o endereço de uma nova versão do motor para upgrade.",
+  },
+  InvalidReserveAttestation: {
+    ruleName: "Prova de Lastro (ReserveAttestation)",
+    titlePtBr: "Módulo de lastro incompatível",
+    messagePtBr:
+      "O endereço informado não implementa a interface ERC-165 IReserveAttestation.",
+    actionPtBr: "Verifique o endereço oficial do contrato ReserveAttestation.",
+  },
+  IdenticalTokenPair: {
+    ruleName: "Mercado Secundário",
+    titlePtBr: "Par de moedas idêntico",
+    messagePtBr:
+      "Não é permitido configurar um par de negociação com a mesma moeda na base e na cotação.",
+    actionPtBr: "Selecione duas moedas reguladas distintas (ex.: EURt e USDt).",
   },
   InvalidTokenAddress: {
     ruleName: "Prova de Lastro (ReserveAttestation)",

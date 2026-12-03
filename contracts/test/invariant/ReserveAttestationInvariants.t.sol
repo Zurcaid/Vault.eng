@@ -241,26 +241,28 @@ contract ReserveAttestationInvariantsTest is Test {
         initialJurisdictions[0] = TestWallets.JURISDICTION_BR;
         initialJurisdictions[1] = TestWallets.JURISDICTION_PT;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engine = new ComplianceEngine(admin, governance, address(registry), 2000);
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engine = new ComplianceEngine(1 days, admin, governance, address(registry), 2000);
         eurt = new RegulatedToken(
             "Euro Tokenizado",
             "EURt",
+            1 days,
             admin,
             issuer,
             governance,
+            governance,
             address(engine)
         );
-        attestation = new ReserveAttestation(admin, attester, governance);
+        attestation = new ReserveAttestation(1 days, admin, attester, governance);
 
         vm.startPrank(governance);
         eurt.setReserveAttestation(address(attestation), "Attach INV-08 ReserveAttestation");
         attestation.setAutoPauseEnabled(address(eurt), true, "Enable INV-08 auto-pause");
         vm.stopPrank();
 
-        bytes32 govRole = eurt.GOVERNANCE_ROLE();
+        bytes32 pauserRole = eurt.PAUSER_ROLE();
         vm.prank(admin);
-        eurt.grantRole(govRole, address(attestation));
+        eurt.grantRole(pauserRole, address(attestation));
 
         // KYC de longa duração (10 anos) para evitar interferência de expiração de KYC durante warps de 15d
         vm.startPrank(compliance);

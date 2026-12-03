@@ -200,7 +200,46 @@ Para impedir que vendedores aceitem por engano propostas destruidoras de valor �
 2. **Efeito Liquidez Aumenta a Conversão no Primário:** Investidores hesitam em travar capital por 180 dias com penalidade de 5%. Saber que há um secundário regulado a partir do dia 30 — onde o desconto típico é muito menor que a penalidade — reduz o custo percebido de entrada e **aumenta a captação no primário**.
 3. **Alinhamento de Receita para a Estrutura:** Em vez de canibalizar a plataforma, cada negociação no secundário gera **`1,00%`** de receita (`0,50% + 0,50%`, quase o dobro dos `0,50%` do primário) **sem reduzir o lastro sob gestão (AUM)** — pois o token muda de titularidade em vez de ser resgatado/queimado.
 4. **Autocorreção Próximo ao Vencimento:** A partir do Dia 165, o decaimento linear fecha naturalmente o corredor ($P_{\min} \ge P_{\max}$), devolvendo o fluxo ao primário/resgate direto sem distorções arbitrárias.
-5. **Coerência Econômica da Rede Alvo (Base Sepolia L2 como Principal):** Como uma operação típica de varejo (`30,00 EURt`) gera `0,323400 USDt` de receita total de spread (`1,00%`), a viabilidade econômica do modelo exige taxas de gás em frações de centavo e latência de ~2s — motivo pelo qual **Base Sepolia (L2)** é a rede principal de deploy e validação, enquanto **Ethereum Sepolia (L1)** permanece configurada como alvo secundário compatível com EVM (onde o gás de L1 inviabilizaria micro-operações de varejo).
+5. **Coerência Econômica da Rede Alvo (Base Sepolia L2 como Principal):** Como uma operação típica de varejo (`30,00 EURt`) gera `0,323400 USDt` de receita total de spread (`1,00%`), a viabilidade econômica do modelo exige taxas de gás em frações de centavo e latência de ~2s — motivo pelo qual **Base Sepolia (L2)** é a rede principal de deploy e validação, enquanto **Ethereum Sepolia (L1)** permanece configurada como alvo secundário compatível com EVM (análise quantitativa em [`docs/08-analise-de-gas.md`](./08-analise-de-gas.md)).
+
+### 8.1 Deságio de Câmbio Futuro (*Forward Discount*) e Simulação Executável Multi-Coorte (180 Dias)
+
+Além da penalidade de resgate antecipado ($P^{\text{pen}}(t)$) e dos spreads ($f_s, f_b, f_{\text{prim}}$), a precificação justa de um ativo cambial com vencimento em $T$ dias incorpora o **deságio de câmbio futuro** derivado da Paridade Coberta de Juros (*Covered Interest Rate Parity* — CIP):
+
+$$F_t = S \times \frac{1 + r_{\text{quote}} \cdot \frac{T - t}{360}}{1 + r_{\text{base}} \cdot \frac{T - t}{360}}, \qquad PV_{\text{fwd}}(t) = \frac{F_t}{1 + r_{\text{quote}} \cdot \frac{T - t}{360}} = \frac{S}{1 + r_{\text{base}} \cdot \frac{T - t}{360}}$$
+
+$$\text{Deságio}_{PV}(t) = \frac{S - PV_{\text{fwd}}(t)}{S}$$
+
+Para comprovar quantitativamente a tese de não-canibalização sob múltiplos regimes de liquidez, spread, penalidade e diferencial de juros ($r_{\text{USD}} = 4{,}50\%$ a.a., $r_{\text{EUR}} = 2{,}50\%$ a.a.), o repositório disponibiliza a simulação determinística executável [`scripts/simulate-economics.mjs`](../scripts/simulate-economics.mjs) (PRNG `mulberry32`, seed `20261203`):
+
+```bash
+npm run simulate:economics
+```
+
+#### Curva de Referência: Deságio de Câmbio Futuro vs. Penalidade (`30 EURt @ S = 1,10 USDt`)
+
+| Marco | Dias Restantes | Penalidade | Forward $F_t$ | PV Câmbio Futuro | Deságio PV | Piso $P_{\min}$ (30 EURt) | Teto $P_{\max}$ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Dia 30** | `150` | `5,00%` | `1,109072` | `1,088660` | `1,03%` | \$31,51 | \$33,00 |
+| **Dia 60** | `120` | `4,00%` | `1,107273` | `1,090909` | `0,83%` | \$31,84 | \$33,00 |
+| **Dia 105** | `75` | `2,50%` | `1,104560` | `1,094301` | `0,52%` | \$32,34 | \$33,00 |
+| **Dia 150** | `30` | `1,00%` | `1,101830` | `1,097713` | `0,21%` | \$32,83 | \$33,00 |
+| **Dia 165** | `15` | `0,50%` | `1,100916` | `1,098855` | `0,10%` | \$33,00 | \$33,00 |
+| **Dia 180** | `0` | `0,00%` | `1,100000` | `1,100000` | `0,00%` | \$33,17 | \$33,00 |
+
+#### Resultados Comparativos da Simulação de 180 Dias (Análise de Sensibilidade)
+
+| Cenário | Vol. Primário | Vol. Secundário | Sec / Demanda | AUM Final Retido | Receita Fees (Prim+Sec) | Ganho Vendedor | Econ. Comprador | Deságio Médio Sec. |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **C0 — Controle SEM Secundário** | \$1.785.844,86 | \$0,00 | `0,00%` | \$1.683.300,45 | \$8.929,22 | \$0,00 | \$0,00 | `0,00%` |
+| **C1 — Base Protocolo (`50/50/50 bps`, Pen 5%, Δr 2,0%)** | **\$2.049.471,97** | **\$118.639,18** | **`5,44%`** | **\$1.926.163,01** | **\$11.433,75** | **+\$1.892,77** | **+\$1.401,53** | **`1,18%`** |
+| **C2 — Stress de Resgate 3x** | \$1.879.730,95 | \$284.177,77 | `13,07%` | \$1.591.686,69 | \$12.240,43 | +\$4.469,08 | +\$3.311,55 | `1,16%` |
+| **C3 — Spread Reduzido (`25/25 bps`)** | \$2.049.707,85 | \$118.698,56 | `5,45%` | \$1.926.395,01 | \$10.842,03 | +\$2.192,72 | +\$1.696,52 | `1,17%` |
+| **C4 — Spread Elevado (`150/150 bps`)** | \$2.078.669,44 | \$88.560,51 | `4,06%` | \$1.955.376,17 | \$13.050,16 | +\$843,55 | +\$400,01 | `1,44%` |
+| **C5 — Penalidade Baixa (`2,00%`)** | \$2.064.571,28 | \$103.539,87 | `4,75%` | \$1.941.279,26 | \$11.358,26 | +\$403,16 | +\$577,76 | `0,56%` |
+| **C6 — Penalidade Alta (`8,00%`) + Δr Extremo (`4,0%`)** | \$2.050.057,79 | \$118.053,36 | `5,42%` | \$1.926.733,87 | \$11.430,82 | +\$3.506,97 | +\$2.131,64 | `1,80%` |
+
+**Conclusão Quantitativa (C1 Base vs. C0 Controle):** Mesmo sob absorção integral das ofertas secundárias (`5,44%` da demanda total), o protocolo com mercado secundário registra **`+14,76%` de volume primário líquido**, **`+14,43%` de AUM retido no Dia 180** e **`+28,05%` de receita total de spreads**, gerando simultaneamente **+\$1.892,77** de ganho aos vendedores e **+\$1.401,53** de economia aos compradores. Mesmo no cenário de **Stress 3x (`C2`)**, o volume primário continua **acima** do controle sem secundário (\$1,88M vs. \$1,79M) e a receita de taxas sobe para \$12.240,43.
 
 ---
 

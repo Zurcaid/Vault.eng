@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test, Vm} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {IAccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/IAccessControlDefaultAdminRules.sol";
 import {ERC165} from "@openzeppelin/contracts/utils/introspection/ERC165.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
@@ -98,13 +99,15 @@ contract ComplianceEngineTest is Test {
         initialJurisdictions[3] = TestWallets.JURISDICTION_US;
         initialJurisdictions[4] = TestWallets.JURISDICTION_GB;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engine = new ComplianceEngine(admin, governance, address(registry), 2000); // 20,00%
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engine = new ComplianceEngine(1 days, admin, governance, address(registry), 2000); // 20,00%
         eurt = new RegulatedToken(
             "Euro Tokenizado Ficticio",
             "EURt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );
@@ -176,22 +179,27 @@ contract ComplianceEngineTest is Test {
     }
 
     function test_ConstructorValidation() public {
-        vm.expectRevert(IComplianceEngine.InvalidAddress.selector);
-        new ComplianceEngine(address(0), governance, address(registry), 2000);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IAccessControlDefaultAdminRules.AccessControlInvalidDefaultAdmin.selector,
+                address(0)
+            )
+        );
+        new ComplianceEngine(1 days, address(0), governance, address(registry), 2000);
 
         vm.expectRevert(IComplianceEngine.InvalidAddress.selector);
-        new ComplianceEngine(admin, address(0), address(registry), 2000);
+        new ComplianceEngine(1 days, admin, address(0), address(registry), 2000);
 
         vm.expectRevert(IComplianceEngine.InvalidAddress.selector);
-        new ComplianceEngine(admin, governance, address(0), 2000);
+        new ComplianceEngine(1 days, admin, governance, address(0), 2000);
 
         vm.expectRevert(abi.encodeWithSelector(IComplianceEngine.InvalidConcentrationBps.selector, uint16(0)));
-        new ComplianceEngine(admin, governance, address(registry), 0);
+        new ComplianceEngine(1 days, admin, governance, address(registry), 0);
 
         vm.expectRevert(
             abi.encodeWithSelector(IComplianceEngine.InvalidConcentrationBps.selector, uint16(10_001))
         );
-        new ComplianceEngine(admin, governance, address(registry), 10_001);
+        new ComplianceEngine(1 days, admin, governance, address(registry), 10_001);
     }
 
     // -------------------------------------------------------------------------
@@ -628,8 +636,10 @@ contract ComplianceEngineTest is Test {
         RegulatedToken freshToken = new RegulatedToken(
             "Libra Tokenizada Ficticia",
             "GBPt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );

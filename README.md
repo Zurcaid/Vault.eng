@@ -13,19 +13,20 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 
 ## Deploy e Endereços On-Chain — Base Sepolia (`84532`)
 
-- **Status:** **Concluído e Verificado na Base Sepolia (`84532`)** — 7/7 contratos verificados no Basescan (Etherscan API v2) e Sourcify, Seed `W1..W9` concluído, Provas 1–4 e Provas B1–B2 (`status = 0x0`) mineradas on-chain (`deployedBlock = 66607089`).
+- **Status:** **Concluído e Verificado na Base Sepolia (`84532`)** — **8/8 contratos verificados** no Basescan (Etherscan API v2) e Sourcify (com `ProtocolTimelock`, `AccessControlDefaultAdminRules`, papéis segregados `#10..#14` e mitigação `AUD8-01`), Seed `W1..W9` concluído, Provas 1–4 e Provas B1–B2 (`status = 0x0`) mineradas on-chain (`deployedBlock = 66983582`).
 - **Aplicação Web Pública (Vercel):** [https://vault-eng.vercel.app](https://vault-eng.vercel.app)
-- **Provas On-Chain, Carteiras `W1..W9` e Recibos Completos:** [`docs/06-deploy-e-provas-onchain.md`](./docs/06-deploy-e-provas-onchain.md)
+- **Provas On-Chain, Papéis Segregados, Carteiras `W1..W9` e Recibos Completos:** [`docs/06-deploy-e-provas-onchain.md`](./docs/06-deploy-e-provas-onchain.md)
 
 | Contrato | Papel | Endereço (Base Sepolia `84532`) | Basescan (Código Verificado) |
 |---|---|---|---|
-| **IdentityRegistry** | Registro técnico KYC / Jurisdição / Carência (Zero PII) | `0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd#code) |
-| **ComplianceEngine** | Motor determinístico v1 (4 regras + `failureMask`) | `0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac#code) |
-| **RegulatedToken (`EURt`)** | Euro Tokenizado (`6` decimais) | `0x20829E13B2b589413A92E312f8C92D3713623e0b` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x20829E13B2b589413A92E312f8C92D3713623e0b#code) |
-| **RegulatedToken (`USDt`)** | Dólar Tokenizado (`6` decimais) | `0xbB0F74251adB44a0106AD8a988C2aeec056f8406` | [Verificado no Basescan](https://sepolia.basescan.org/address/0xbB0F74251adB44a0106AD8a988C2aeec056f8406#code) |
-| **RegulatedToken (`GBPt`)** | Libra Tokenizada (`6` decimais) | `0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f#code) |
-| **SecondaryMarket** | Escrow + Liquidação Atômica DvP (`50/50/50 bps`) | `0x394387B3F4732d64602BF8e0DA257f950476e61c` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x394387B3F4732d64602BF8e0DA257f950476e61c#code) |
-| **ReserveAttestation** | Prova de Lastro + Pausa Automática (Fase 8) | `0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8#code) |
+| **ProtocolTimelock** | Governança com atraso (`15s` testnet / `48h` prod) | `0x7B3CeF6EaDeEb19dea6F9B60fC5B36DfE939BFF9` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x7B3CeF6EaDeEb19dea6F9B60fC5B36DfE939BFF9#code) |
+| **IdentityRegistry** | Registro técnico KYC / Jurisdição / Carência (Zero PII) | `0x28148DffaB5C290fA47B264f312dDE425633B335` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x28148DffaB5C290fA47B264f312dDE425633B335#code) |
+| **ComplianceEngine** | Motor determinístico v1 (4 regras + `failureMask`) | `0x76D9b562065d28570C305F65708C84211D66d249` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x76D9b562065d28570C305F65708C84211D66d249#code) |
+| **RegulatedToken (`EURt`)** | Euro Tokenizado (`6` decimais, `PAUSER_ROLE` + Timelock) | `0x515dBd04e53AAa12b96AE757e2bbE16Bb167e554` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x515dBd04e53AAa12b96AE757e2bbE16Bb167e554#code) |
+| **RegulatedToken (`USDt`)** | Dólar Tokenizado (`6` decimais, `PAUSER_ROLE` + Timelock) | `0xC7E4E174A063D6C0d17E7B4bEbF81456c3C4a3eA` | [Verificado no Basescan](https://sepolia.basescan.org/address/0xC7E4E174A063D6C0d17E7B4bEbF81456c3C4a3eA#code) |
+| **RegulatedToken (`GBPt`)** | Libra Tokenizada (`6` decimais, `PAUSER_ROLE` + Timelock) | `0x3E256F54A0311d2EBF95cD1A0203534da2197AA2` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x3E256F54A0311d2EBF95cD1A0203534da2197AA2#code) |
+| **SecondaryMarket** | Escrow + Liquidação Atômica DvP (`50/50/50 bps`) | `0x3bdb6262CEaEb1C30f208946f46168F8C02a5478` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x3bdb6262CEaEb1C30f208946f46168F8C02a5478#code) |
+| **ReserveAttestation** | Prova de Lastro + Pausa Automática + AUD8-01 | `0x92762Be76fe8D1bf282aB83bd59c7610BAde433f` | [Verificado no Basescan](https://sepolia.basescan.org/address/0x92762Be76fe8D1bf282aB83bd59c7610BAde433f#code) |
 
 ---
 
@@ -41,15 +42,18 @@ Além de validar automaticamente regras como carteira aprovada, jurisdição, pe
 │   ├── 04-governanca-e-auditoria.md # RBAC (AccessControl v5), upgrade ERC-165 e trilha de bloqueios
 │   ├── 05-invariantes-e-testes.md   # Catálogo formal INV-01..INV-08, stateless fuzzing e evidências Foundry
 │   ├── 06-deploy-e-provas-onchain.md # Guia Base Sepolia / Sepolia, provas on-chain e evidência Anvil
-│   └── 07-prova-de-lastro-e-pausa-automatica.md # Módulo Fase 8 ReserveAttestation, auto-pausa e recuperação manual
+│   ├── 07-prova-de-lastro-e-pausa-automatica.md # ReserveAttestation, serviço custodiante e auto-pausa
+│   └── 08-analise-de-gas.md         # Análise formal de gás, .gas-snapshot e comparação L1 vs. L2
 ├── shared/                          # Pacote interno "@rwa/shared" (catálogo de erros + cálculo econômico)
-├── contracts/                       # Workspace Foundry (Solidity 0.8.24 / cancun + OpenZeppelin v5.1.0)
+├── contracts/                       # Workspace Foundry (Solidity 0.8.24 / cancun + OpenZeppelin v5.1.0 + .gas-snapshot)
 ├── web/                             # Frontend Next.js 15 (App Router + Tailwind v4 + wagmi v2 + viem)
 ├── scripts/
+│   ├── custodian/                   # Custodiante simulado (mock-custodian.json) + serviço reserve-attester-service.mjs
+│   ├── simulate-economics.mjs       # Simulação multi-coorte (180d) + deságio de câmbio futuro + não-canibalização
 │   ├── sync-abi.mjs                 # Sincroniza ABIs de contracts/out/ -> web/src/abi/ (`as const`)
-│   ├── sync-deployments.mjs         # Sincroniza deployments, deployedBlock e demoWallets -> web/src/config/
+│   ├── sync-deployments.mjs         # Sincroniza deployments, Timelock, roles, W1..W9 e txHashes das provas
 │   └── broadcast-blocked-proof.sh   # Gera provas reais de revert on-chain (status = 0) via cast send
-├── Makefile                         # Atalhos: setup, build, test, anvil, sync-abi, sync-deployments, deploy-*
+├── Makefile                         # Atalhos: setup, build, test, gas-report, gas-snapshot, anvil, deploy-*
 └── .env.example                     # Variáveis separadas por escopo (Públicas, Sandbox servidor, Foundry)
 ```
 

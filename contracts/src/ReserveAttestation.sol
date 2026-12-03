@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 import {IRegulatedToken} from "./interfaces/IRegulatedToken.sol";
@@ -11,12 +11,13 @@ import {IReserveAttestation} from "./interfaces/IReserveAttestation.sol";
 /// @notice Módulo plug-in on-chain de Prova de Lastro (Proof of Reserve) da Fase 8 acoplável a
 ///         qualquer `RegulatedToken` via `setReserveAttestation()` (ERC-165), sem modificar os
 ///         contratos centrais já auditados (`IdentityRegistry`, `ComplianceEngine`, `RegulatedToken`, `SecondaryMarket`).
-/// @dev Princípio de Privilégio Mínimo (Least Privilege):
-///      - Quando recebe `GOVERNANCE_ROLE` em um `RegulatedToken`, este contrato só invoca `pause()`.
+/// @dev Princípio de Privilégio Mínimo (Least Privilege) + Mitigação AUD8-01:
+///      - Recebe apenas `PAUSER_ROLE` no `RegulatedToken` (e invoca exclusivamente `pause()` dentro de `try/catch`).
 ///      - Jamais expõe ou chama `unpause()`, `setComplianceEngine()` ou `setReserveAttestation()`.
-///      - A retomada após déficit ou expiração exige sempre nova atestação válida + `unpause()` manual.
+///      - Se a permissão de pausa for revogada, emite `AutoPauseFailed` sem reverter `publishAttestation()` (sem DoS).
+///      - A retomada após déficit ou expiração exige sempre nova atestação válida + `unpause()` pela governança (`ProtocolTimelock`).
 ///      - Zero PII on-chain: armazena apenas saldo técnico atestado, timestamps, endereço do atestador e `reportHash`.
-contract ReserveAttestation is AccessControl, IReserveAttestation {
+contract ReserveAttestation is AccessControlDefaultAdminRules, IReserveAttestation {
     /// @notice Papel operacional (oráculo/auditor técnico) autorizado a publicar atestações de lastro.
     bytes32 public constant ATTESTER_ROLE = keccak256("ATTESTER_ROLE");
 
@@ -79,16 +80,21 @@ contract ReserveAttestation is AccessControl, IReserveAttestation {
     // Constructor
     // -------------------------------------------------------------------------
 
-    /// @notice Inicializa o módulo de Prova de Lastro com papéis RBAC segregados.
-    /// @param admin Titular de `DEFAULT_ADMIN_ROLE`.
+    /// @notice Inicializa o módulo de Prova de Lastro com papéis RBAC segregados e admin em 2 etapas.
+    /// @param initialAdminDelay Atraso em segundos exigido para transferência de `DEFAULT_ADMIN_ROLE`.
+    /// @param admin Titular inicial de `DEFAULT_ADMIN_ROLE`.
     /// @param attester Titular inicial de `ATTESTER_ROLE`.
-    /// @param governance Titular inicial de `GOVERNANCE_ROLE`.
-    constructor(address admin, address attester, address governance) {
-        if (admin == address(0) || attester == address(0) || governance == address(0)) {
+    /// @param governance Titular inicial de `GOVERNANCE_ROLE` (ex.: `ProtocolTimelock`).
+    constructor(
+        uint48 initialAdminDelay,
+        address admin,
+        address attester,
+        address governance
+    ) AccessControlDefaultAdminRules(initialAdminDelay, admin) {
+        if (attester == address(0) || governance == address(0)) {
             revert InvalidAddress();
         }
 
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(ATTESTER_ROLE, attester);
         _grantRole(GOVERNANCE_ROLE, governance);
     }
@@ -98,7 +104,7 @@ contract ReserveAttestation is AccessControl, IReserveAttestation {
     // -------------------------------------------------------------------------
 
     /// @notice Declara suporte explícito a `IReserveAttestation` (validado via `ERC165Checker` em `RegulatedToken`).
-    function supportsInterface(bytes4 interfaceId) public view override(AccessControl) returns (bool) {
+    function supportsInterface(bytes4 interfaceId) public view override(AccessControlDefaultAdminRules) returns (bool) {
         return interfaceId == type(IReserveAttestation).interfaceId || super.supportsInterface(interfaceId);
     }
 
@@ -195,19 +201,22 @@ contract ReserveAttestation is AccessControl, IReserveAttestation {
             return false;
         }
 
-        emit AutoPauseTriggered(
-            token,
-            reason,
-            currentSupply,
-            attestedReserve,
-            validUntil,
-            msg.sender,
-            SafeCast.toUint64(block.timestamp)
-        );
-
-        IRegulatedToken(token).pause();
-
-        return true;
+        uint64 nowTs = SafeCast.toUint64(block.timestamp);
+        try IRegulatedToken(token).pause() {
+            emit AutoPauseTriggered(
+                token,
+                reason,
+                currentSupply,
+                attestedReserve,
+                validUntil,
+                msg.sender,
+                nowTs
+            );
+            return true;
+        } catch (bytes memory errReason) {
+            emit AutoPauseFailed(token, errReason, nowTs);
+            return false;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -306,20 +315,24 @@ contract ReserveAttestation is AccessControl, IReserveAttestation {
         );
 
         // Pausa automática imediata caso a política esteja ativa e a reserva publicada esteja em déficit
+        // Mitigação AUD8-01: try/catch garante que revogação da permissão de pausa jamais cause DoS na atestação.
         if (autoPauseEnabled[token]) {
             IRegulatedToken regToken = IRegulatedToken(token);
             uint256 currentSupply = regToken.totalSupply();
             if (attestedReserve < currentSupply && !regToken.paused()) {
-                emit AutoPauseTriggered(
-                    token,
-                    AutoPauseReason.RESERVE_DEFICIT,
-                    currentSupply,
-                    attestedReserve,
-                    validUntil,
-                    msg.sender,
-                    nowTs
-                );
-                regToken.pause();
+                try regToken.pause() {
+                    emit AutoPauseTriggered(
+                        token,
+                        AutoPauseReason.RESERVE_DEFICIT,
+                        currentSupply,
+                        attestedReserve,
+                        validUntil,
+                        msg.sender,
+                        nowTs
+                    );
+                } catch (bytes memory errReason) {
+                    emit AutoPauseFailed(token, errReason, nowTs);
+                }
             }
         }
     }

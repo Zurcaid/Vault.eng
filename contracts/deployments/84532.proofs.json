@@ -1,6 +1,6 @@
 {
   "chainId": 84532,
-  "generatedAt": 1796243721,
+  "generatedAt": 1796319159,
   "networkName": "base-sepolia",
   "postBalances": {
     "eurtTotalSupply": 10000000000,
@@ -18,18 +18,24 @@
     "amount": 10000000,
     "from": "0x563A85E6226BfC773B7f2697834181C871329F9d",
     "to": "0xd9588961856CD02DA03A415909EAdAc64880b3E7",
-    "token": "0x20829E13B2b589413A92E312f8C92D3713623e0b"
+    "token": "0x515dBd04e53AAa12b96AE757e2bbE16Bb167e554",
+    "txHash": "0x08e57abb5c811fd53f282c0ca4b653ca0f942c6a2ac50f51527aa2db268f1206",
+    "blockNumber": 66986536,
+    "explorerUrl": "https://sepolia.basescan.org/tx/0x08e57abb5c811fd53f282c0ca4b653ca0f942c6a2ac50f51527aa2db268f1206"
   },
   "proof2AuditM1": {
     "amount": 500000000,
     "failureMask": 3072,
     "failureMaskHex": "0x0C00",
     "from": "0xD59DC7F22b3b101949bcf793BC8C7a094ed610F1",
-    "lockupRemainingSeconds": 1050855,
+    "lockupRemainingSeconds": 1051044,
     "maxAllowedAmount": 320000000,
     "primaryCode": 11,
     "to": "0x2DCC4dDfb468290CAe3C18Cf878cc5B26c921720",
-    "token": "0x20829E13B2b589413A92E312f8C92D3713623e0b"
+    "token": "0x515dBd04e53AAa12b96AE757e2bbE16Bb167e554",
+    "txHash": "0x8ba25fcdd1e6c81cc01c4a2174786180c9b867015fd28839e3c848127f53ff35",
+    "blockNumber": 66986539,
+    "explorerUrl": "https://sepolia.basescan.org/tx/0x8ba25fcdd1e6c81cc01c4a2174786180c9b867015fd28839e3c848127f53ff35"
   },
   "proof3DvP": {
     "baseAmountEurt": 30000000,
@@ -42,7 +48,25 @@
     "platformFeeUsdt": 323400,
     "seller": "0x563A85E6226BfC773B7f2697834181C871329F9d",
     "sellerFeeUsdt": 161700,
-    "sellerNetUsdt": 32178300
+    "sellerNetUsdt": 32178300,
+    "txHash": "0xa4c2679a9ca5e405d1d1d342a41a2a74cbed509395cf0470ef6edf556c688289",
+    "blockNumber": 66986551,
+    "explorerUrl": "https://sepolia.basescan.org/tx/0xa4c2679a9ca5e405d1d1d342a41a2a74cbed509395cf0470ef6edf556c688289",
+    "createOfferTx": {
+      "txHash": "0x03aba2ea4b5ff8a1a821563b152e16788e1fe8440241ad526b8719c2ae3a758b",
+      "blockNumber": 66986544,
+      "explorerUrl": "https://sepolia.basescan.org/tx/0x03aba2ea4b5ff8a1a821563b152e16788e1fe8440241ad526b8719c2ae3a758b"
+    },
+    "submitBidTx": {
+      "txHash": "0x6191c253524f63ddffb7f6cecd7327f3ea4ff71ba009331ad567bcd1190a6070",
+      "blockNumber": 66986549,
+      "explorerUrl": "https://sepolia.basescan.org/tx/0x6191c253524f63ddffb7f6cecd7327f3ea4ff71ba009331ad567bcd1190a6070"
+    },
+    "acceptBidTx": {
+      "txHash": "0xa4c2679a9ca5e405d1d1d342a41a2a74cbed509395cf0470ef6edf556c688289",
+      "blockNumber": 66986551,
+      "explorerUrl": "https://sepolia.basescan.org/tx/0xa4c2679a9ca5e405d1d1d342a41a2a74cbed509395cf0470ef6edf556c688289"
+    }
   },
   "proof4OpenDemo": {
     "baseAmountEurt": 20000000,
@@ -53,6 +77,19 @@
     "minPriceUsdt": 21000000,
     "offerId": 2,
     "seller": "0x563A85E6226BfC773B7f2697834181C871329F9d",
-    "totalEscrowedUsdt": 21607500
+    "totalEscrowedUsdt": 21607500,
+    "txHash": "0xf8975792e4b4db8dcddefa1f257fd2e52a413c7e26b03af7e011b10ff2b74497",
+    "blockNumber": 66986563,
+    "explorerUrl": "https://sepolia.basescan.org/tx/0xf8975792e4b4db8dcddefa1f257fd2e52a413c7e26b03af7e011b10ff2b74497",
+    "createOfferTx": {
+      "txHash": "0xd312dfc45a7df4c88c199e82cc3aca92506efd2b5c6e82e55a1f1303a8a6b926",
+      "blockNumber": 66986558,
+      "explorerUrl": "https://sepolia.basescan.org/tx/0xd312dfc45a7df4c88c199e82cc3aca92506efd2b5c6e82e55a1f1303a8a6b926"
+    },
+    "submitBidTx": {
+      "txHash": "0xf8975792e4b4db8dcddefa1f257fd2e52a413c7e26b03af7e011b10ff2b74497",
+      "blockNumber": 66986563,
+      "explorerUrl": "https://sepolia.basescan.org/tx/0xf8975792e4b4db8dcddefa1f257fd2e52a413c7e26b03af7e011b10ff2b74497"
+    }
   }
 }

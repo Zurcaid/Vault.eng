@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "custodianId": "VAULT-CUSTODY-SIM-EU-01",
+  "custodianName": "Vault Institutional Custody (Simulated Reserve Feed)",
+  "privacyNote": "Zero PII — exclusivamente saldos agregados de reservas por moeda tokenizada (6 casas decimais).",
+  "updatedAt": "2026-12-03T14:00:00Z",
+  "snapshotId": "SNAP-20261203-001",
+  "assets": {
+    "EURt": {
+      "currency": "EUR",
+      "accountRef": "CUST-EUR-SEG-001",
+      "reserveAmountAtomic": "10000000000",
+      "decimals": 6,
+      "coverageTargetBps": 10000,
+      "notes": "Paridade 1:1 integral (10.000,000000 EUR em custódia segregada simulada)"
+    },
+    "USDt": {
+      "currency": "USD",
+      "accountRef": "CUST-USD-SEG-002",
+      "reserveAmountAtomic": "10000000000",
+      "decimals": 6,
+      "coverageTargetBps": 10000,
+      "notes": "Paridade 1:1 integral (10.000,000000 USD em custódia segregada simulada)"
+    },
+    "GBPt": {
+      "currency": "GBP",
+      "accountRef": "CUST-GBP-SEG-003",
+      "reserveAmountAtomic": "10000000000",
+      "decimals": 6,
+      "coverageTargetBps": 10000,
+      "notes": "Paridade 1:1 integral (10.000,000000 GBP em custódia segregada simulada)"
+    }
+  }
+}

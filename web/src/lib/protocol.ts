@@ -1,4 +1,4 @@
-import type { Address, Hash } from "viem";
+import type { Address, Hash, Hex } from "viem";
 import type { DemoWalletId, DemoWalletsMap } from "@/config/contracts";
 import type { TranslatedFailureItem } from "@rwa/shared";
 import { shortenAddress } from "./format";
@@ -151,6 +151,18 @@ export interface SandboxStatusResponse {
   personasByChain: Record<number, SandboxPersonaInfo[]>;
 }
 
+export interface ScheduledGovernanceOpPayload {
+  operationId: Hash;
+  target: Address;
+  data: Hex;
+  salt: Hash;
+  minDelay: number;
+  readyAt: number;
+  summary: string;
+  token?: RegulatedTokenSymbol;
+  scheduleTxHash?: Hash | null;
+}
+
 export interface SandboxExecuteResponse {
   ok: boolean;
   txHash: Hash | null;
@@ -160,6 +172,8 @@ export interface SandboxExecuteResponse {
   errorName?: string | null;
   message: string;
   approvalTxHash?: Hash | null;
+  signerRole?: string;
+  governanceOp?: ScheduledGovernanceOpPayload | null;
 }
 
 export async function callSandboxExecute(

@@ -63,10 +63,10 @@ interface IRegulatedToken is IERC20Metadata {
     /// @notice Queima tokens no resgate (valida compliance e carência do detentor). Requer ISSUER_ROLE.
     function burn(address from, uint256 amount) external;
 
-    /// @notice Pausa todas as movimentações do token em emergência. Requer GOVERNANCE_ROLE.
+    /// @notice Pausa todas as movimentações do token em emergência. Requer PAUSER_ROLE ou GOVERNANCE_ROLE.
     function pause() external;
 
-    /// @notice Retoma as movimentações do token. Requer GOVERNANCE_ROLE.
+    /// @notice Retoma as movimentações do token. Requer GOVERNANCE_ROLE (governança / timelock).
     function unpause() external;
 
     /// @notice Retorna o motor de compliance ativo.

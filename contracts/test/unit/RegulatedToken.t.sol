@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {IAccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/IAccessControlDefaultAdminRules.sol";
 import {ERC165} from "@openzeppelin/contracts/utils/introspection/ERC165.sol";
 
 import {IdentityRegistry} from "../../src/IdentityRegistry.sol";
@@ -118,13 +119,15 @@ contract RegulatedTokenTest is Test {
         initialJurisdictions[3] = TestWallets.JURISDICTION_US;
         initialJurisdictions[4] = TestWallets.JURISDICTION_GB;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engineV1 = new ComplianceEngine(admin, governance, address(registry), 2000);
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engineV1 = new ComplianceEngine(1 days, admin, governance, address(registry), 2000);
         eurt = new RegulatedToken(
             "Euro Tokenizado Ficticio",
             "EURt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engineV1)
         );
@@ -194,46 +197,54 @@ contract RegulatedTokenTest is Test {
     }
 
     function test_ConstructorValidatesAddressesAndErc165() public {
-        vm.expectRevert(RegulatedToken.InvalidRoleAddress.selector);
-        new RegulatedToken("T", "T", address(0), issuer, governance, address(engineV1));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IAccessControlDefaultAdminRules.AccessControlInvalidDefaultAdmin.selector,
+                address(0)
+            )
+        );
+        new RegulatedToken("T", "T", 1 days, address(0), issuer, governance, governance, address(engineV1));
 
         vm.expectRevert(RegulatedToken.InvalidRoleAddress.selector);
-        new RegulatedToken("T", "T", admin, address(0), governance, address(engineV1));
+        new RegulatedToken("T", "T", 1 days, admin, address(0), governance, governance, address(engineV1));
 
         vm.expectRevert(RegulatedToken.InvalidRoleAddress.selector);
-        new RegulatedToken("T", "T", admin, issuer, address(0), address(engineV1));
+        new RegulatedToken("T", "T", 1 days, admin, issuer, address(0), governance, address(engineV1));
+
+        vm.expectRevert(RegulatedToken.InvalidRoleAddress.selector);
+        new RegulatedToken("T", "T", 1 days, admin, issuer, governance, address(0), address(engineV1));
 
         vm.expectRevert(
             abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, address(0))
         );
-        new RegulatedToken("T", "T", admin, issuer, governance, address(0));
+        new RegulatedToken("T", "T", 1 days, admin, issuer, governance, governance, address(0));
 
         // EOA rejeitada
         vm.expectRevert(
             abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, unauthorized)
         );
-        new RegulatedToken("T", "T", admin, issuer, governance, unauthorized);
+        new RegulatedToken("T", "T", 1 days, admin, issuer, governance, governance, unauthorized);
 
         // Contrato sem ERC-165 rejeitado
         NonErc165Contract bad = new NonErc165Contract();
         vm.expectRevert(
             abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, address(bad))
         );
-        new RegulatedToken("T", "T", admin, issuer, governance, address(bad));
+        new RegulatedToken("T", "T", 1 days, admin, issuer, governance, governance, address(bad));
 
         // Contrato ERC-165 sem IComplianceEngine rejeitado
         WrongErc165Contract wrong = new WrongErc165Contract();
         vm.expectRevert(
             abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, address(wrong))
         );
-        new RegulatedToken("T", "T", admin, issuer, governance, address(wrong));
+        new RegulatedToken("T", "T", 1 days, admin, issuer, governance, governance, address(wrong));
 
         // Contrato que viola EIP-165 retornando true para 0xffffffff rejeitado por ERC165Checker
         SpoofedErc165Contract spoofed = new SpoofedErc165Contract();
         vm.expectRevert(
             abi.encodeWithSelector(IRegulatedToken.InvalidComplianceEngine.selector, address(spoofed))
         );
-        new RegulatedToken("T", "T", admin, issuer, governance, address(spoofed));
+        new RegulatedToken("T", "T", 1 days, admin, issuer, governance, governance, address(spoofed));
     }
 
     // -------------------------------------------------------------------------
@@ -595,13 +606,13 @@ contract RegulatedTokenTest is Test {
     // -------------------------------------------------------------------------
 
     function test_GlobalPauseRevertsAllOperationsWithCanonicalTokenPaused() public {
-        bytes32 govRole = eurt.GOVERNANCE_ROLE();
+        bytes32 pauserRole = eurt.PAUSER_ROLE();
         vm.prank(unauthorized);
         vm.expectRevert(
             abi.encodeWithSelector(
                 IAccessControl.AccessControlUnauthorizedAccount.selector,
                 unauthorized,
-                govRole
+                pauserRole
             )
         );
         eurt.pause();
@@ -647,7 +658,7 @@ contract RegulatedTokenTest is Test {
     // -------------------------------------------------------------------------
 
     function test_ComplianceEngineUpgradeValidatesErc165AndAppliesNewPolicyWithoutMigratingBalances() public {
-        ComplianceEngine engineV2 = new ComplianceEngine(admin, governance, address(registry), 5000); // 50%
+        ComplianceEngine engineV2 = new ComplianceEngine(1 days, admin, governance, address(registry), 5000); // 50%
         NonErc165Contract bad = new NonErc165Contract();
         WrongErc165Contract wrong = new WrongErc165Contract();
 

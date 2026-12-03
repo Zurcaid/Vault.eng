@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {IAccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/IAccessControlDefaultAdminRules.sol";
 
 import {IdentityRegistry} from "../../src/IdentityRegistry.sol";
 import {ComplianceEngine} from "../../src/ComplianceEngine.sol";
@@ -53,27 +54,32 @@ contract SecondaryMarketTest is Test {
         initialJurisdictions[3] = TestWallets.JURISDICTION_US;
         initialJurisdictions[4] = TestWallets.JURISDICTION_GB;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engine = new ComplianceEngine(admin, governance, address(registry), 2000); // 20,00%
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engine = new ComplianceEngine(1 days, admin, governance, address(registry), 2000); // 20,00%
 
         eurt = new RegulatedToken(
             "Euro Tokenizado Ficticio",
             "EURt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );
         usdt = new RegulatedToken(
             "Dolar Tokenizado Ficticio",
             "USDt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );
 
         market = new SecondaryMarket(
+            1 days,
             admin,
             governance,
             feeCollector,
@@ -202,33 +208,38 @@ contract SecondaryMarketTest is Test {
         // Valida evento emitido no construtor
         vm.expectEmit(true, true, false, true);
         emit ISecondaryMarket.FeeConfigUpdated(50, 50, 50, feeCollector, address(this), T0);
-        new SecondaryMarket(admin, governance, feeCollector, 50, 50, 50);
+        new SecondaryMarket(1 days, admin, governance, feeCollector, 50, 50, 50);
 
         // Endereços nulos
-        vm.expectRevert(ISecondaryMarket.InvalidAddress.selector);
-        new SecondaryMarket(address(0), governance, feeCollector, 50, 50, 50);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IAccessControlDefaultAdminRules.AccessControlInvalidDefaultAdmin.selector,
+                address(0)
+            )
+        );
+        new SecondaryMarket(1 days, address(0), governance, feeCollector, 50, 50, 50);
 
         vm.expectRevert(ISecondaryMarket.InvalidAddress.selector);
-        new SecondaryMarket(admin, address(0), feeCollector, 50, 50, 50);
+        new SecondaryMarket(1 days, admin, address(0), feeCollector, 50, 50, 50);
 
         vm.expectRevert(ISecondaryMarket.InvalidAddress.selector);
-        new SecondaryMarket(admin, governance, address(0), 50, 50, 50);
+        new SecondaryMarket(1 days, admin, governance, address(0), 50, 50, 50);
 
         // Taxas acima de MAX_FEE_BPS (1_000)
         vm.expectRevert(
             abi.encodeWithSelector(ISecondaryMarket.InvalidFeeConfiguration.selector, 1_001, 50, 50)
         );
-        new SecondaryMarket(admin, governance, feeCollector, 1_001, 50, 50);
+        new SecondaryMarket(1 days, admin, governance, feeCollector, 1_001, 50, 50);
 
         vm.expectRevert(
             abi.encodeWithSelector(ISecondaryMarket.InvalidFeeConfiguration.selector, 50, 1_001, 50)
         );
-        new SecondaryMarket(admin, governance, feeCollector, 50, 1_001, 50);
+        new SecondaryMarket(1 days, admin, governance, feeCollector, 50, 1_001, 50);
 
         vm.expectRevert(
             abi.encodeWithSelector(ISecondaryMarket.InvalidFeeConfiguration.selector, 50, 50, 1_001)
         );
-        new SecondaryMarket(admin, governance, feeCollector, 50, 50, 1_001);
+        new SecondaryMarket(1 days, admin, governance, feeCollector, 50, 50, 1_001);
     }
 
     function test_GovernanceControlsAndValidations() public {
@@ -1005,7 +1016,7 @@ contract SecondaryMarketTest is Test {
 
         // Governança implanta ComplianceEngine v2 mais restritivo: teto de 1,00% (100 bps = 100 EURt)
         // Como W2 já possui 100 EURt, receber +20 EURt -> 120 > 100 deve bloquear na v2!
-        ComplianceEngine engineV2 = new ComplianceEngine(admin, governance, address(registry), 100);
+        ComplianceEngine engineV2 = new ComplianceEngine(1 days, admin, governance, address(registry), 100);
         vm.startPrank(governance);
         engineV2.setSystemExempt(address(market), true, "MARKET_V2");
         engineV2.setSystemExempt(feeCollector, true, "COLLECTOR_V2");

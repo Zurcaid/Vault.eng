@@ -52,27 +52,31 @@ contract ProtocolInvariantsTest is Test {
         initialJurisdictions[3] = TestWallets.JURISDICTION_US;
         initialJurisdictions[4] = TestWallets.JURISDICTION_GB;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engine = new ComplianceEngine(admin, governance, address(registry), 2000); // 20,00%
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engine = new ComplianceEngine(1 days, admin, governance, address(registry), 2000); // 20,00%
 
         eurt = new RegulatedToken(
             "Euro Tokenizado Ficticio",
             "EURt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );
         usdt = new RegulatedToken(
             "Dolar Tokenizado Ficticio",
             "USDt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );
 
-        market = new SecondaryMarket(admin, governance, feeCollector, 50, 50, 50);
+        market = new SecondaryMarket(1 days, admin, governance, feeCollector, 50, 50, 50);
 
         vm.startPrank(governance);
         engine.setSystemExempt(address(market), true, "SECONDARY_MARKET_SYSTEM_EXEMPT");

@@ -6,19 +6,23 @@ import {
   fallback,
   http,
   isAddress,
+  isHex,
   keccak256,
   maxUint256,
   stringToHex,
+  zeroHash,
   type Account,
   type Address,
   type Chain,
   type Hash,
+  type Hex,
 } from "viem";
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
 import { anvil, baseSepolia, sepolia } from "viem/chains";
 import {
   ComplianceEngineAbi,
   IdentityRegistryAbi,
+  ProtocolTimelockAbi,
   RegulatedTokenAbi,
   ReserveAttestationAbi,
   SecondaryMarketAbi,
@@ -247,21 +251,37 @@ function createServerTransport(chainId: SupportedChainId) {
   );
 }
 
-function normalizePrivateKey(raw: string): `0x${string}` {
-  const trimmed = raw.trim();
+function stripWrappingQuotes(raw: string | undefined): string {
+  if (!raw) return "";
+  return raw.trim().replace(/^["']|["']$/g, "").trim();
+}
+
+function normalizePrivateKey(raw: string, label = "DEPLOYER_PRIVATE_KEY"): `0x${string}` {
+  const trimmed = stripWrappingQuotes(raw);
   const prefixed = trimmed.startsWith("0x") || trimmed.startsWith("0X")
     ? (`0x${trimmed.slice(2)}` as `0x${string}`)
     : (`0x${trimmed}` as `0x${string}`);
   if (!/^0x[0-9a-fA-F]{64}$/.test(prefixed)) {
-    throw new Error("DEPLOYER_PRIVATE_KEY possui formato hexadecimal inválido.");
+    throw new Error(`${label} possui formato hexadecimal inválido.`);
   }
   return prefixed;
 }
 
+function resolveMnemonic(chainId: SupportedChainId): string {
+  const envMnemonic = stripWrappingQuotes(process.env.DEMO_MNEMONIC);
+  if (envMnemonic) {
+    return envMnemonic;
+  }
+  if (chainId === ANVIL_CHAIN_ID) {
+    return ANVIL_DEFAULT_MNEMONIC;
+  }
+  throw new Error("DEMO_MNEMONIC não configurado no servidor para esta rede.");
+}
+
 function deriveAdminAccount(chainId: SupportedChainId): Account {
-  const envPk = process.env.DEPLOYER_PRIVATE_KEY?.trim();
+  const envPk = stripWrappingQuotes(process.env.DEPLOYER_PRIVATE_KEY);
   if (envPk) {
-    return privateKeyToAccount(normalizePrivateKey(envPk));
+    return privateKeyToAccount(normalizePrivateKey(envPk, "DEPLOYER_PRIVATE_KEY"));
   }
   if (chainId === ANVIL_CHAIN_ID) {
     return mnemonicToAccount(ANVIL_DEFAULT_MNEMONIC, { addressIndex: 0 });
@@ -269,6 +289,39 @@ function deriveAdminAccount(chainId: SupportedChainId): Account {
   throw new Error(
     "DEPLOYER_PRIVATE_KEY não configurado no servidor para esta rede.",
   );
+}
+
+type SegregatedOperationalRole =
+  | "ADMIN"
+  | "COMPLIANCE"
+  | "ISSUER"
+  | "GOVERNANCE"
+  | "ATTESTER";
+
+const SEGREGATED_ROLE_CONFIG: Record<
+  Exclude<SegregatedOperationalRole, "ADMIN">,
+  { envVar: string; hdIndex: number; label: string }
+> = {
+  COMPLIANCE: { envVar: "COMPLIANCE_PRIVATE_KEY", hdIndex: 10, label: "COMPLIANCE_ROLE" },
+  ISSUER: { envVar: "ISSUER_PRIVATE_KEY", hdIndex: 11, label: "ISSUER_ROLE" },
+  GOVERNANCE: { envVar: "GOVERNANCE_PRIVATE_KEY", hdIndex: 12, label: "GOVERNANCE / PAUSER" },
+  ATTESTER: { envVar: "ATTESTER_PRIVATE_KEY", hdIndex: 13, label: "ATTESTER_ROLE" },
+};
+
+function deriveRoleAccount(
+  chainId: SupportedChainId,
+  role: SegregatedOperationalRole,
+): Account {
+  if (role === "ADMIN") {
+    return deriveAdminAccount(chainId);
+  }
+  const cfg = SEGREGATED_ROLE_CONFIG[role];
+  const envPk = stripWrappingQuotes(process.env[cfg.envVar]);
+  if (envPk) {
+    return privateKeyToAccount(normalizePrivateKey(envPk, cfg.envVar));
+  }
+  const mnemonic = resolveMnemonic(chainId);
+  return mnemonicToAccount(mnemonic, { addressIndex: cfg.hdIndex });
 }
 
 function derivePersonaAccount(
@@ -284,17 +337,14 @@ function derivePersonaAccount(
     throw new Error(`Persona '${String(persona)}' inválida.`);
   }
 
-  const envMnemonic = process.env.DEMO_MNEMONIC?.trim();
-  if (envMnemonic) {
-    return mnemonicToAccount(envMnemonic, { addressIndex: walletIndex });
-  }
-  if (chainId === ANVIL_CHAIN_ID) {
-    return mnemonicToAccount(ANVIL_DEFAULT_MNEMONIC, {
-      addressIndex: walletIndex,
-    });
-  }
+  const mnemonic = resolveMnemonic(chainId);
+  return mnemonicToAccount(mnemonic, { addressIndex: walletIndex });
+}
 
-  throw new Error("DEMO_MNEMONIC não configurado no servidor para esta rede.");
+function sanitizeTechnicalReason(raw: unknown, fallbackReason: string): string {
+  if (typeof raw !== "string") return fallbackReason;
+  const cleaned = raw.trim().replace(/[^\w\s:.,/%()-]/g, "").slice(0, 96).trim();
+  return cleaned.length > 0 ? cleaned : fallbackReason;
 }
 
 function resolveTokenAddress(
@@ -471,15 +521,20 @@ export async function POST(req: NextRequest) {
 
   const action = typeof body.action === "string" ? body.action.trim() : "";
 
-  const ADMIN_ACTIONS = new Set([
-    "revokeIdentity",
-    "approveIdentity",
-    "renewKyc",
-    "setLockup",
-    "setJurisdictionAllowed",
-    "togglePause",
-    "publishAttestation",
-  ]);
+  const ADMIN_ACTION_ROLE_MAP: Readonly<Record<string, SegregatedOperationalRole>> = {
+    revokeIdentity: "COMPLIANCE",
+    approveIdentity: "COMPLIANCE",
+    upsertIdentity: "COMPLIANCE",
+    renewKyc: "COMPLIANCE",
+    setLockup: "COMPLIANCE",
+    setJurisdictionAllowed: "COMPLIANCE",
+    togglePause: "GOVERNANCE",
+    scheduleGovernanceOp: "GOVERNANCE",
+    executeGovernanceOp: "GOVERNANCE",
+    publishAttestation: "ATTESTER",
+  };
+
+  const ADMIN_ACTIONS = new Set(Object.keys(ADMIN_ACTION_ROLE_MAP));
 
   const USER_ACTIONS = new Set([
     "transfer",
@@ -603,9 +658,19 @@ export async function POST(req: NextRequest) {
 
   const contracts = getContractsForChain(chainId);
 
+  const adminRoleForAction = ADMIN_ACTION_ROLE_MAP[action];
   let account: Account;
+  let signerRoleLabel: string | undefined;
   try {
-    account = derivePersonaAccount(chainId, requestedPersona);
+    if (adminRoleForAction) {
+      account = deriveRoleAccount(chainId, adminRoleForAction);
+      signerRoleLabel =
+        adminRoleForAction === "ADMIN"
+          ? "DEFAULT_ADMIN_ROLE"
+          : SEGREGATED_ROLE_CONFIG[adminRoleForAction].label;
+    } else {
+      account = derivePersonaAccount(chainId, requestedPersona);
+    }
   } catch (err) {
     return jsonError(
       err instanceof Error ? err.message : "Falha ao resolver assinante Sandbox.",
@@ -1226,17 +1291,22 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (action === "approveIdentity") {
-        const wallet = resolveDemoWalletOnly(chainId, body.wallet);
+      if (action === "approveIdentity" || action === "upsertIdentity") {
+        const wallet =
+          action === "upsertIdentity"
+            ? resolveWalletOrPersonaAddress(chainId, body.wallet)
+            : resolveDemoWalletOnly(chainId, body.wallet);
         if (!wallet) {
           return jsonError(
-            "Carteira alvo inválida. No Modo Sandbox, ações administrativas são restritas às carteiras sintéticas W1..W9.",
+            action === "upsertIdentity"
+              ? "Endereço EVM da carteira alvo inválido."
+              : "Carteira alvo inválida. No Modo Sandbox, use um endereço válido ou W1..W9.",
           );
         }
 
         const jurisdiction = Number(body.jurisdiction ?? 76);
-        if (!Number.isInteger(jurisdiction) || jurisdiction <= 0 || jurisdiction > 65535) {
-          return jsonError("Código de jurisdição ISO inválido (1..65535).");
+        if (!Number.isInteger(jurisdiction) || jurisdiction <= 0 || jurisdiction > 999) {
+          return jsonError("Código de jurisdição ISO inválido (1..999).");
         }
 
         const lockupSeconds = parseAtomicBigInt(body.lockupSeconds ?? 0);
@@ -1280,7 +1350,8 @@ export async function POST(req: NextRequest) {
             receiptStatus: receipt.status,
             explorerUrl: getExplorerTxUrl(chainId, txHash),
             decodedError: null,
-            message: `Carteira aprovada/reabilitada (ISO ${jurisdiction}, KYC +${kycDays.toString()}d).`,
+            signerRole: signerRoleLabel,
+            message: `Carteira ${wallet.slice(0, 8)}… aprovada/atualizada via COMPLIANCE_ROLE (ISO ${jurisdiction}, KYC +${kycDays.toString()}d).`,
           } satisfies SandboxExecuteResponse,
           { status: 200, headers: { "Cache-Control": "no-store" } },
         );
@@ -1440,6 +1511,7 @@ export async function POST(req: NextRequest) {
               receiptStatus: "success",
               explorerUrl: null,
               decodedError: null,
+              signerRole: signerRoleLabel,
               message: shouldPause
                 ? `O ativo ${tokenMeta.symbol} já se encontra pausado on-chain.`
                 : `O ativo ${tokenMeta.symbol} já está ativo (despausado) on-chain.`,
@@ -1448,23 +1520,91 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        const fnName = shouldPause ? "pause" : "unpause";
-        await publicClient.simulateContract({
-          address: tokenMeta.address,
+        // Pausa emergencial é imediata via PAUSER_ROLE (sem timelock)
+        if (shouldPause) {
+          await publicClient.simulateContract({
+            address: tokenMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "pause",
+            account,
+          });
+
+          const nonce = await getFreshNonce();
+          const txHash = await walletClient.writeContract({
+            address: tokenMeta.address,
+            abi: RegulatedTokenAbi,
+            functionName: "pause",
+            nonce,
+          });
+          const receipt = await publicClient.waitForTransactionReceipt({
+            hash: txHash,
+          });
+
+          return NextResponse.json(
+            {
+              ok: receipt.status === "success",
+              txHash,
+              receiptStatus: receipt.status,
+              explorerUrl: getExplorerTxUrl(chainId, txHash),
+              decodedError: null,
+              signerRole: "PAUSER_ROLE (Emergencial)",
+              message: `Ativo ${tokenMeta.symbol} pausado imediatamente via PAUSER_ROLE (sem atraso de Timelock).`,
+            } satisfies SandboxExecuteResponse,
+            { status: 200, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+
+        // Retomada (unpause) exige GOVERNANCE_ROLE -> ProtocolTimelock (schedule -> wait -> execute)
+        if (!contracts.protocolTimelock) {
+          return jsonError(
+            "ProtocolTimelock não configurado para agendar despausa nesta rede.",
+            400,
+          );
+        }
+
+        const unpauseData = encodeFunctionData({
           abi: RegulatedTokenAbi,
-          functionName: fnName,
+          functionName: "unpause",
+        });
+        const minDelay = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "getMinDelay",
+        });
+        const salt = keccak256(
+          stringToHex(`VAULT_UNPAUSE_${tokenMeta.symbol}_${Date.now()}_${Math.random()}`),
+        );
+        const operationId = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "hashOperation",
+          args: [tokenMeta.address, 0n, unpauseData, zeroHash, salt],
+        });
+
+        await publicClient.simulateContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "schedule",
+          args: [tokenMeta.address, 0n, unpauseData, zeroHash, salt, minDelay],
           account,
         });
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({
-          address: tokenMeta.address,
-          abi: RegulatedTokenAbi,
-          functionName: fnName,
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "schedule",
+          args: [tokenMeta.address, 0n, unpauseData, zeroHash, salt, minDelay],
           nonce,
         });
         const receipt = await publicClient.waitForTransactionReceipt({
           hash: txHash,
+        });
+        const readyTimestamp = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "getTimestamp",
+          args: [operationId],
         });
 
         return NextResponse.json(
@@ -1474,9 +1614,364 @@ export async function POST(req: NextRequest) {
             receiptStatus: receipt.status,
             explorerUrl: getExplorerTxUrl(chainId, txHash),
             decodedError: null,
-            message: shouldPause
-              ? `Ativo ${tokenMeta.symbol} pausado globalmente por medida de segurança.`
-              : `Movimentações de ${tokenMeta.symbol} retomadas manualmente pela governança.`,
+            signerRole: "GOVERNANCE (Proposer Timelock)",
+            governanceOp: {
+              operationId,
+              target: tokenMeta.address,
+              data: unpauseData,
+              salt,
+              minDelay: Number(minDelay),
+              readyAt: Number(readyTimestamp),
+              summary: `Despausar ${tokenMeta.symbol} (unpause via Timelock)`,
+              token: tokenMeta.symbol,
+              scheduleTxHash: txHash,
+            },
+            message: `Despausa de ${tokenMeta.symbol} agendada no ProtocolTimelock (delay ${minDelay.toString()}s). Clique em "Executar no Timelock" ao fim da contagem.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      // =======================================================================
+      // 7B. GOVERNANÇA VIA PROTOCOL TIMELOCK (scheduleGovernanceOp / executeGovernanceOp)
+      // =======================================================================
+      if (action === "scheduleGovernanceOp") {
+        if (!contracts.protocolTimelock) {
+          return jsonError(
+            "O contrato ProtocolTimelock não está implantado nesta rede.",
+            400,
+          );
+        }
+
+        const opType = typeof body.opType === "string" ? body.opType.trim() : "";
+        let target: Address | null = null;
+        let data: Hex | null = null;
+        let summary = "";
+        let tokenTag: RegulatedTokenSymbol | undefined;
+
+        if (opType === "setMaxConcentrationBps") {
+          const bps = Number(body.bps);
+          if (!Number.isInteger(bps) || bps < 500 || bps > 5000) {
+            return jsonError(
+              "No Modo Sandbox, o teto de concentração deve ficar entre 5% (500 bps) e 50% (5.000 bps).",
+            );
+          }
+          const reason = sanitizeTechnicalReason(
+            body.reason,
+            `SANDBOX_CONCENTRATION_${bps}_BPS`,
+          );
+          target = contracts.complianceEngine!;
+          data = encodeFunctionData({
+            abi: ComplianceEngineAbi,
+            functionName: "setMaxConcentrationBps",
+            args: [bps, reason],
+          });
+          summary = `Teto de concentração → ${(bps / 100).toFixed(2)}% (${bps} bps)`;
+        } else if (opType === "setEnforceConcentrationOnMint") {
+          const enforced = Boolean(body.enforced);
+          target = contracts.complianceEngine!;
+          data = encodeFunctionData({
+            abi: ComplianceEngineAbi,
+            functionName: "setEnforceConcentrationOnMint",
+            args: [enforced],
+          });
+          summary = `Concentração na emissão (mint) → ${enforced ? "Ativada" : "Desativada"}`;
+        } else if (opType === "setFeeConfig") {
+          const sellerFeeBps = Number(body.sellerFeeBps);
+          const buyerFeeBps = Number(body.buyerFeeBps);
+          const primaryFeeBps = Number(body.primaryFeeBps);
+          if (
+            !Number.isInteger(sellerFeeBps) ||
+            !Number.isInteger(buyerFeeBps) ||
+            !Number.isInteger(primaryFeeBps) ||
+            sellerFeeBps < 0 ||
+            sellerFeeBps > 300 ||
+            buyerFeeBps < 0 ||
+            buyerFeeBps > 300 ||
+            primaryFeeBps < 0 ||
+            primaryFeeBps > 500
+          ) {
+            return jsonError(
+              "Taxas fora dos limites seguros do Sandbox (vendedor/comprador 0..300 bps; primária 0..500 bps).",
+            );
+          }
+          if (sellerFeeBps + buyerFeeBps > primaryFeeBps) {
+            return jsonError(
+              "A soma das taxas secundárias (vendedor + comprador) não pode superar a taxa primária.",
+            );
+          }
+          const currentFeeConfig = await publicClient.readContract({
+            address: contracts.secondaryMarket!,
+            abi: SecondaryMarketAbi,
+            functionName: "getFeeConfig",
+          });
+          const fixedCollector = currentFeeConfig[3];
+          target = contracts.secondaryMarket!;
+          data = encodeFunctionData({
+            abi: SecondaryMarketAbi,
+            functionName: "setFeeConfig",
+            args: [sellerFeeBps, buyerFeeBps, primaryFeeBps, fixedCollector],
+          });
+          summary = `Taxas do Mercado → Vend ${(sellerFeeBps / 100).toFixed(2)}% / Comp ${(buyerFeeBps / 100).toFixed(2)}% / Prim ${(primaryFeeBps / 100).toFixed(2)}%`;
+        } else if (opType === "setPairAllowed") {
+          const baseMeta = resolveTokenAddress(chainId, String(body.baseToken ?? "EURt"));
+          const quoteMeta = resolveTokenAddress(chainId, String(body.quoteToken ?? "USDt"));
+          const allowed = Boolean(body.allowed);
+          if (!baseMeta || !quoteMeta) {
+            return jsonError("Par de tokens inválido (use EURt, USDt ou GBPt).");
+          }
+          if (baseMeta.address.toLowerCase() === quoteMeta.address.toLowerCase()) {
+            return jsonError("Os tokens base e cotação devem ser diferentes.");
+          }
+          target = contracts.secondaryMarket!;
+          data = encodeFunctionData({
+            abi: SecondaryMarketAbi,
+            functionName: "setPairAllowed",
+            args: [baseMeta.address, quoteMeta.address, allowed],
+          });
+          summary = `Par ${baseMeta.symbol}/${quoteMeta.symbol} → ${allowed ? "Habilitado" : "Bloqueado"}`;
+        } else if (opType === "setAutoPauseEnabled") {
+          if (!contracts.reserveAttestation) {
+            return jsonError("ReserveAttestation não implantado nesta rede.", 400);
+          }
+          const tokenMeta = resolveTokenAddress(chainId, String(body.token ?? "EURt"));
+          if (!tokenMeta) {
+            return jsonError("Token inválido (use EURt, USDt ou GBPt).");
+          }
+          const enabled = Boolean(body.enabled);
+          const reason = sanitizeTechnicalReason(
+            body.reason,
+            `SANDBOX_AUTOPAUSE_${tokenMeta.symbol.toUpperCase()}_${enabled ? "ON" : "OFF"}`,
+          );
+          target = contracts.reserveAttestation;
+          data = encodeFunctionData({
+            abi: ReserveAttestationAbi,
+            functionName: "setAutoPauseEnabled",
+            args: [tokenMeta.address, enabled, reason],
+          });
+          tokenTag = tokenMeta.symbol;
+          summary = `Auto-pausa de lastro (${tokenMeta.symbol}) → ${enabled ? "Ativada" : "Desativada"}`;
+        } else if (opType === "unpause") {
+          const tokenMeta = resolveTokenAddress(chainId, String(body.token ?? "EURt"));
+          if (!tokenMeta) {
+            return jsonError("Token inválido (use EURt, USDt ou GBPt).");
+          }
+          target = tokenMeta.address;
+          data = encodeFunctionData({
+            abi: RegulatedTokenAbi,
+            functionName: "unpause",
+          });
+          tokenTag = tokenMeta.symbol;
+          summary = `Retomar negociação de ${tokenMeta.symbol} (unpause)`;
+        } else {
+          return jsonError(
+            `Operação de governança '${opType || "vazia"}' não permitida na whitelist do Timelock.`,
+          );
+        }
+
+        const minDelay = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "getMinDelay",
+        });
+
+        const salt = keccak256(
+          stringToHex(`VAULT_GOV_${opType}_${Date.now()}_${Math.random()}`),
+        );
+        const operationId = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "hashOperation",
+          args: [target, 0n, data, zeroHash, salt],
+        });
+
+        await publicClient.simulateContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "schedule",
+          args: [target, 0n, data, zeroHash, salt, minDelay],
+          account,
+        });
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "schedule",
+          args: [target, 0n, data, zeroHash, salt, minDelay],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+        const readyTimestamp = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "getTimestamp",
+          args: [operationId],
+        });
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            signerRole: "GOVERNANCE (Proposer Timelock)",
+            governanceOp: {
+              operationId,
+              target,
+              data,
+              salt,
+              minDelay: Number(minDelay),
+              readyAt: Number(readyTimestamp),
+              summary,
+              token: tokenTag,
+              scheduleTxHash: txHash,
+            },
+            message: `Proposta agendada no ProtocolTimelock (${summary}). Aguarde ${minDelay.toString()}s para executar.`,
+          } satisfies SandboxExecuteResponse,
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (action === "executeGovernanceOp") {
+        if (!contracts.protocolTimelock) {
+          return jsonError(
+            "O contrato ProtocolTimelock não está implantado nesta rede.",
+            400,
+          );
+        }
+
+        const rawTarget = typeof body.target === "string" ? body.target.trim() : "";
+        const rawData = typeof body.data === "string" ? body.data.trim() : "";
+        const rawSalt = typeof body.salt === "string" ? body.salt.trim() : "";
+
+        if (!isAddress(rawTarget)) {
+          return jsonError("Endereço alvo (target) inválido para execução no Timelock.");
+        }
+        if (!isHex(rawData) || rawData.length < 10) {
+          return jsonError("Payload calldata (data) inválido.");
+        }
+        if (!isHex(rawSalt) || rawSalt.length !== 66) {
+          return jsonError("Salt (bytes32) inválido.");
+        }
+
+        const allowedTargets = new Set(
+          [
+            contracts.complianceEngine,
+            contracts.secondaryMarket,
+            contracts.reserveAttestation,
+            contracts.eurt,
+            contracts.usdt,
+            contracts.gbpt,
+          ]
+            .filter((addr): addr is Address => Boolean(addr))
+            .map((addr) => addr.toLowerCase()),
+        );
+        if (!allowedTargets.has(rawTarget.toLowerCase())) {
+          return jsonError(
+            "O contrato alvo não pertence à lista oficial de contratos governados pelo ProtocolTimelock.",
+            403,
+          );
+        }
+
+        const target = rawTarget as Address;
+        const data = rawData as Hex;
+        const salt = rawSalt as Hash;
+
+        const operationId = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "hashOperation",
+          args: [target, 0n, data, zeroHash, salt],
+        });
+
+        const [isDone, isReady, readyTs, latestBlock] = await Promise.all([
+          publicClient.readContract({
+            address: contracts.protocolTimelock,
+            abi: ProtocolTimelockAbi,
+            functionName: "isOperationDone",
+            args: [operationId],
+          }),
+          publicClient.readContract({
+            address: contracts.protocolTimelock,
+            abi: ProtocolTimelockAbi,
+            functionName: "isOperationReady",
+            args: [operationId],
+          }),
+          publicClient.readContract({
+            address: contracts.protocolTimelock,
+            abi: ProtocolTimelockAbi,
+            functionName: "getTimestamp",
+            args: [operationId],
+          }),
+          publicClient.getBlock({ blockTag: "latest" }),
+        ]);
+
+        if (isDone) {
+          return NextResponse.json(
+            {
+              ok: true,
+              txHash: null,
+              receiptStatus: "success",
+              explorerUrl: null,
+              decodedError: null,
+              signerRole: "GOVERNANCE (Executor Timelock)",
+              message: "Esta operação do ProtocolTimelock já foi executada anteriormente.",
+            } satisfies SandboxExecuteResponse,
+            { status: 200, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+
+        if (!isReady) {
+          const remaining =
+            readyTs > latestBlock.timestamp
+              ? Number(readyTs - latestBlock.timestamp)
+              : 1;
+          return jsonError(
+            readyTs === 0n
+              ? "Operação não encontrada ou ainda não agendada no ProtocolTimelock."
+              : `Atraso de segurança do ProtocolTimelock ainda em curso. Aguarde mais ${remaining}s e tente executar novamente.`,
+            200,
+          );
+        }
+
+        await publicClient.simulateContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "execute",
+          args: [target, 0n, data, zeroHash, salt],
+          account,
+        });
+
+        const nonce = await getFreshNonce();
+        const txHash = await walletClient.writeContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "execute",
+          args: [target, 0n, data, zeroHash, salt],
+          nonce,
+        });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+        });
+
+        const summaryLabel =
+          typeof body.summary === "string" && body.summary.trim().length > 0
+            ? body.summary.trim()
+            : "Alteração estrutural";
+
+        return NextResponse.json(
+          {
+            ok: receipt.status === "success",
+            txHash,
+            receiptStatus: receipt.status,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+            decodedError: null,
+            signerRole: "GOVERNANCE (Executor Timelock)",
+            message: `Operação executada no ProtocolTimelock com sucesso: ${summaryLabel}.`,
           } satisfies SandboxExecuteResponse,
           { status: 200, headers: { "Cache-Control": "no-store" } },
         );

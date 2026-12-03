@@ -1,6 +1,7 @@
 {
   "chainId": 84532,
   "config": {
+    "adminTransferDelay": 172800,
     "allowedJurisdictions": [
       76,
       620,
@@ -11,20 +12,30 @@
     "buyerFeeBps": 50,
     "maxConcentrationBps": 2000,
     "primaryFeeBps": 50,
-    "sellerFeeBps": 50
+    "sellerFeeBps": 50,
+    "timelockMinDelay": 15
   },
   "contracts": {
-    "complianceEngine": "0x51bb9DBcBa69DC47CcB5ceB86b0b2AF53858e9Ac",
-    "eurt": "0x20829E13B2b589413A92E312f8C92D3713623e0b",
-    "gbpt": "0x6504adF5F472b9d12DbAEd03f54C0EaBCa747d0f",
-    "identityRegistry": "0x0A6334BEd432aBA85F5451c4B4626a45825d30Cd",
-    "reserveAttestation": "0x8cAa4ab7861D4Eb6DdbC2d789d90227718db3FC8",
-    "secondaryMarket": "0x394387B3F4732d64602BF8e0DA257f950476e61c",
-    "usdt": "0xbB0F74251adB44a0106AD8a988C2aeec056f8406"
+    "complianceEngine": "0x76D9b562065d28570C305F65708C84211D66d249",
+    "eurt": "0x515dBd04e53AAa12b96AE757e2bbE16Bb167e554",
+    "gbpt": "0x3E256F54A0311d2EBF95cD1A0203534da2197AA2",
+    "identityRegistry": "0x28148DffaB5C290fA47B264f312dDE425633B335",
+    "protocolTimelock": "0x7B3CeF6EaDeEb19dea6F9B60fC5B36DfE939BFF9",
+    "reserveAttestation": "0x92762Be76fe8D1bf282aB83bd59c7610BAde433f",
+    "secondaryMarket": "0x3bdb6262CEaEb1C30f208946f46168F8C02a5478",
+    "usdt": "0xC7E4E174A063D6C0d17E7B4bEbF81456c3C4a3eA"
   },
-  "deployedAt": 1796243286,
-  "deployedBlock": 66607089,
+  "deployedAt": 1796318585,
+  "deployedBlock": 66983582,
   "deployer": "0x4089cf9E3a63835646543D17a1B600d14d5Ed61b",
-  "feeCollector": "0xD61484a187562893AaC7De084780F8606b1372b1",
-  "networkName": "base-sepolia"
+  "feeCollector": "0x9A38c2F5B115dFc5d2F1d1e5b43699e4eD218b30",
+  "networkName": "base-sepolia",
+  "roles": {
+    "admin": "0x4089cf9E3a63835646543D17a1B600d14d5Ed61b",
+    "attester": "0x3F6c316cFf5E275D983F92e3DB6D70cc9fd3d404",
+    "compliance": "0xD61484a187562893AaC7De084780F8606b1372b1",
+    "governance": "0x13EdDf9AD502D6790f0FeA05bB2Be7313c857068",
+    "issuer": "0x0f1C94f6f9c80ba9C70703E36398F422f71b9153",
+    "timelock": "0x7B3CeF6EaDeEb19dea6F9B60fC5B36DfE939BFF9"
+  }
 }

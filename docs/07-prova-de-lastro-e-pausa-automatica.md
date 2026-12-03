@@ -25,14 +25,20 @@ O `ReserveAttestation` herda `AccessControl` (OpenZeppelin v5.1.0, que já inclu
 3. **Zero PII (Privacidade / LGPD):**
    - Armazena apenas `attestedReserve` (6 casas decimais), `attestedAt`, `validUntil`, `auditor` (endereço EVM), `reportHash` (`bytes32` do relatório técnico off-chain) e `reportCount[token]`.
    - Nenhuma validação possui *backdoor* temporal (`validUntil` deve ser estritamente `> block.timestamp` e `reportHash != bytes32(0)`).
-4. **Privilégio Mínimo (Least Privilege) no `RegulatedToken`:**
-   - O contrato `ReserveAttestation` recebe `GOVERNANCE_ROLE` em cada token (`EURt`, `USDt`, `GBPt`) **unicamente** para acionar `IRegulatedToken(token).pause()`.
+4. **Privilégio Mínimo Estrito (`PAUSER_ROLE` apenas) + Mitigação `AUD8-01`:**
+   - O contrato `ReserveAttestation` recebe **exclusivamente `PAUSER_ROLE`** em cada token (`EURt`, `USDt`, `GBPt`) — **jamais `GOVERNANCE_ROLE`**.
+   - As chamadas `regToken.pause()` dentro de `_publishAttestation()` e `checkAndEnforceReserve()` são protegidas por **`try/catch`**: se `PAUSER_ROLE` for revogada antes de desabilitar `autoPauseEnabled`, o contrato emite `AutoPauseFailed(token, reason, timestamp)` **sem reverter `publishAttestation()`**, preservando intacto o bloqueio de novos `mint`s (Camada 1 / Código `13`) sem risco de DoS.
    - O código-fonte de `ReserveAttestation.sol` **jamais** expõe ou invoca `unpause()`, `setComplianceEngine()` ou `setReserveAttestation()`.
-   - **Recuperação institucional segura:** após qualquer incidente de déficit ou expiração, publicar uma nova atestação saudável (`100%` ou `120%`) restaura `healthy == true`, mas **mantém o token pausado** até que um operador/multisig humano com `GOVERNANCE_ROLE` execute `unpause()` manualmente.
+   - **Recuperação institucional segura:** após qualquer incidente de déficit ou expiração, publicar uma nova atestação saudável restaura `healthy == true`, mas **mantém o token pausado** até que `GOVERNANCE_ROLE` (`ProtocolTimelock`) execute `unpause()`.
 
-> [!NOTE]
-> **Procedimento Operacional de Revogação de Papel (`AUD8-01`):**
-> Como `_publishAttestation()` executa `IRegulatedToken(token).pause()` em modo *fail-fast* quando `autoPauseEnabled[token] == true` e há déficit, caso a governança precise revogar `GOVERNANCE_ROLE` do contrato `ReserveAttestation` em algum token no futuro, ela deve **primeiro** chamar `setAutoPauseEnabled(token, false, reason)`. Isso garante que futuras publicações de déficit não revertam por `AccessControlUnauthorizedAccount` e continuem gravando o relatório para bloquear novos `mint`s (Camada 1 / Código `13`).
+---
+
+## 1.5 Distinção entre Bloqueio Exclusivo de `mint` (Código `13`) vs. Pausa Global Automática
+
+| Modo de Política (`autoPauseEnabled[token]`) | Comportamento em Déficit ou Expiração | Novas Emissões (`mint`) | Transferências P2P & Secundário | Alterável Sem Código na UI? |
+|---|---|---:|---:|---|
+| **`false` (Bloqueio Exclusivo de Emissões)** | Regra 5 (`ComplianceEngine._evaluateReserveAttestation`, Código `13`) bloqueia exclusivamente `mint` (`from == address(0)`). | **Bloqueadas (`ReserveAttestationInvalid`)** | **Continuam ativas** | Sim (via Timelock no Painel de Governança) |
+| **`true` (Pausa Global Emergencial — padrão no deploy)** | Além do Código `13`, `publishAttestation` ou o watchdog `checkAndEnforceReserve` chamam `token.pause()`. | **Bloqueadas (`TokenPaused`)** | **Pausadas até reatestação + `unpause()`** | Sim (via Timelock no Painel de Governança) |
 
 ---
 
@@ -71,16 +77,30 @@ Quando `autoPauseEnabled[token] == false`, publicar déficit registra o relatór
 
 ---
 
-## 3. Pipeline de Deploy, Seed 1:1 e Modo Sandbox Seguro
+## 3. Serviço Automatizado Off-Chain + Custodiante Simulado (`mock-custodian.json`)
 
-- **`DeployProtocol.s.sol`:** implanta `ReserveAttestation(deployer, deployer, deployer)`, habilita `setAutoPauseEnabled(token, true, ...)` para `EURt`/`USDt`/`GBPt`, concede `GOVERNANCE_ROLE` ao módulo e conecta `token.setReserveAttestation(address(reserveAttestation), ...)`, gravando o endereço em `contracts/deployments/<chainId>.json`.
-- **`SeedProtocol.s.sol` (Etapa A.5 — antes da Etapa B de `mint`):** publica atestação inicial 1:1 de **`10.000,000000`** (`10_000_000_000`) com validade `now + 30 days` para cada ativo antes de cunhar os `10.000` tokens, comprovando lastro exato de `100,00%` desde o bloco inicial.
-- **API Sandbox (`POST /api/sandbox/execute`):**
-  - `publishAttestation` — **exclusiva de `persona: "ADMIN"`** (tentativa com `W1..W9` retorna **`HTTP 403`**). Aceita apenas presets fixos (`HEALTHY_100`, `HEALTHY_120`, `DEFICIT_95`) e deriva `attestedReserve` e `reportHash` estritamente no servidor a partir do `totalSupply` e do bloco atual (**Zero PII / Anti-Abuso**).
-  - `checkAndEnforceReserve` — aceita qualquer persona (`W1..W9` ou `ADMIN`), demonstrando a natureza *permissionless* do watchdog.
-- **Frontend (Aba 4 — `AuditAndProofsTab.tsx`):**
-  - Exibe índice de cobertura (`%`), barra comparativa Lastro vs. Oferta Circulante, `reportHash` (cópia/tooltip), `validUntil` (`America/Sao_Paulo`), status `autoPauseEnabled` e badges de saúde.
-  - Disponibiliza botões interativos de simulação de déficit (`95%`), reatestação (`100%` / `120%`), despausa manual de governança (destacada quando `paused && healthy`) e execução do watchdog *permissionless*, além dos eventos `AutoPauseTriggered` e `ReserveAttested` na linha do tempo paginada (mantendo 2 lotes sequenciais — `AUD7-05`).
+Para fechar integralmente o pipeline de Prova de Lastro ponta a ponta (off-chain → on-chain), o protocolo inclui:
+
+1. **Fonte de Custódia Simulada ([`scripts/custodian/mock-custodian.json`](../scripts/custodian/mock-custodian.json)):** armazena a posição agregada (Zero PII) por ativo (`EURt`, `USDt`, `GBPt`), `custodianId`, `accountRef`, `reserveAmountAtomic`, `snapshotId` e `coverageTargetBps`.
+2. **Serviço / Bot Automatizado ([`scripts/custodian/reserve-attester-service.mjs`](../scripts/custodian/reserve-attester-service.mjs)):**
+   - Executa reconciliação contínua (`--watch --interval 60`) ou pontual (`--once`, com suporte a `--dry-run` e `--chain base-sepolia|anvil|sepolia`):
+     ```bash
+     npm run reserve:reconcile -- --once --dry-run
+     npm run reserve:reconcile -- --once --chain base-sepolia
+     npm run reserve:reconcile -- --watch --interval 60 --chain base-sepolia
+     ```
+   - Compara `totalSupply()` on-chain e a última atestação em `ReserveAttestation` contra `mock-custodian.json`, gera `reportHash = keccak256(...)` determinístico e assina `publishAttestation(...)` exclusivamente com a conta segregada **`ATTESTER_ROLE` (índice HD `#13`)**, acionando também `checkAndEnforceReserve(token)` quando houver déficit/expiração pendente de enforcement.
+3. **API Serverless & Integração na UI ([`web/src/app/api/custodian/route.ts`](../web/src/app/api/custodian/route.ts) + Aba 4):**
+   - `GET /api/custodian?chainId=84532` expõe a comparação em tempo real **Custodiante Simulado vs. Supply On-Chain**;
+   - `POST /api/custodian` permite simular variação de reserva no custodiante (em memória, 100% compatível com o filesystem *read-only* da Vercel) e disparar 1 ciclo real de reconciliação `Custodiante → On-Chain` via `ATTESTER_ROLE`.
+
+---
+
+## 4. Pipeline de Deploy, Seed 1:1 e Modo Sandbox Seguro
+
+- **`DeployProtocol.s.sol`:** implanta `ReserveAttestation(adminDelay, deployer, attesterRole#13, deployer)`, habilita `setAutoPauseEnabled(token, true, ...)`, concede exclusivamente **`PAUSER_ROLE`** ao módulo nos 3 tokens, conecta `token.setReserveAttestation(...)` e entrega `GOVERNANCE_ROLE` exclusivamente ao `ProtocolTimelock`.
+- **`SeedProtocol.s.sol` (Etapa A.5 — assinada por `ATTESTER_ROLE` #13 antes da Etapa B de `mint` por `ISSUER_ROLE` #11):** publica atestação inicial 1:1 de **`10.000,000000`** com validade `now + 30 days` para `EURt`, `USDt` e `GBPt`.
+- **Frontend (Aba 4 — `AuditAndProofsTab.tsx`):** exibe o comparativo **Custodiante Simulado vs. Supply On-Chain**, índice de cobertura (`%`), botão de **Reconciliação (Custodiante → On-Chain)**, simulações de déficit/reatestação, watchdog *permissionless* e retomada via governança (`ProtocolTimelock`).
 
 ---
 

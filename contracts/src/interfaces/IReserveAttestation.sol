@@ -37,6 +37,13 @@ interface IReserveAttestation {
         uint64 timestamp
     );
 
+    /// @notice Emitido quando uma tentativa de pausa automática falha (mitigação AUD8-01 sem DoS).
+    event AutoPauseFailed(
+        address indexed token,
+        bytes reason,
+        uint64 timestamp
+    );
+
     // -------------------------------------------------------------------------
     // Write Functions
     // -------------------------------------------------------------------------

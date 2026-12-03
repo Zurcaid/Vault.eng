@@ -30,7 +30,7 @@ contract EconomicsFuzzTest is Test {
     }
 
     function setUp() public {
-        market = new SecondaryMarket(admin, governance, feeCollector, 50, 50, 50);
+        market = new SecondaryMarket(1 days, admin, governance, feeCollector, 50, 50, 50);
     }
 
     // -------------------------------------------------------------------------

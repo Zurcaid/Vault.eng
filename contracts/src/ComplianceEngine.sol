@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {IComplianceEngine} from "./interfaces/IComplianceEngine.sol";
@@ -16,7 +16,7 @@ import {ISecondaryMarket} from "./interfaces/ISecondaryMarket.sol";
 ///         e trilha auditável de bloqueios (`auditTransferAttempt`).
 /// @dev Alinhado 1:1 com os códigos 0..13 e bitmasks de `docs/01-regras-e-compliance.md`,
 ///      `docs/02-matriz-decisoes.md` e `shared/errorCatalog.ts`.
-contract ComplianceEngine is AccessControl, IComplianceEngine {
+contract ComplianceEngine is AccessControlDefaultAdminRules, IComplianceEngine {
     /// @notice Papel de governança responsável pelos parâmetros e isenções técnicas do motor.
     bytes32 public constant GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");
 
@@ -71,24 +71,25 @@ contract ComplianceEngine is AccessControl, IComplianceEngine {
     }
 
     /// @notice Inicializa o motor de compliance apontando para um `IIdentityRegistry` imutável.
-    /// @param admin Endereço titular de `DEFAULT_ADMIN_ROLE`.
-    /// @param governance Endereço titular de `GOVERNANCE_ROLE`.
+    /// @param initialAdminDelay Atraso em segundos exigido para transferência de `DEFAULT_ADMIN_ROLE`.
+    /// @param admin Endereço titular inicial de `DEFAULT_ADMIN_ROLE`.
+    /// @param governance Endereço titular de `GOVERNANCE_ROLE` (ex.: `ProtocolTimelock`).
     /// @param registry Endereço do `IIdentityRegistry`.
     /// @param initialMaxConcentrationBps Limite máximo inicial de concentração em bps (1..10_000).
     constructor(
+        uint48 initialAdminDelay,
         address admin,
         address governance,
         address registry,
         uint16 initialMaxConcentrationBps
-    ) {
-        if (admin == address(0) || governance == address(0) || registry == address(0)) {
+    ) AccessControlDefaultAdminRules(initialAdminDelay, admin) {
+        if (governance == address(0) || registry == address(0)) {
             revert InvalidAddress();
         }
         if (initialMaxConcentrationBps == 0 || initialMaxConcentrationBps > BPS_DENOMINATOR) {
             revert InvalidConcentrationBps(initialMaxConcentrationBps);
         }
 
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(GOVERNANCE_ROLE, governance);
 
         identityRegistry = IIdentityRegistry(registry);
@@ -99,8 +100,8 @@ contract ComplianceEngine is AccessControl, IComplianceEngine {
     // ERC-165
     // -------------------------------------------------------------------------
 
-    /// @notice Declara suporte explícito a `IComplianceEngine` (além de `IAccessControl` e `IERC165`).
-    function supportsInterface(bytes4 interfaceId) public view override(AccessControl) returns (bool) {
+    /// @notice Declara suporte explícito a `IComplianceEngine` (além de `IAccessControlDefaultAdminRules`, `IAccessControl` e `IERC165`).
+    function supportsInterface(bytes4 interfaceId) public view override(AccessControlDefaultAdminRules) returns (bool) {
         return interfaceId == type(IComplianceEngine).interfaceId || super.supportsInterface(interfaceId);
     }
 

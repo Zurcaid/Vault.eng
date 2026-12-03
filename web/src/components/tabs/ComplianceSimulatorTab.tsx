@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Address } from "viem";
+import {
+  encodeFunctionData,
+  keccak256,
+  stringToHex,
+  zeroHash,
+  type Address,
+} from "viem";
 import { usePublicClient, useWriteContract } from "wagmi";
 import {
   formatDurationPtBr,
@@ -10,6 +16,7 @@ import {
 } from "@rwa/shared";
 import {
   IdentityRegistryAbi,
+  ProtocolTimelockAbi,
   RegulatedTokenAbi,
   SecondaryMarketAbi,
 } from "@/abi";
@@ -30,8 +37,10 @@ import {
   DEMO_WALLET_IDS,
   callSandboxExecute,
   formatPersonaRole,
+  type ScheduledGovernanceOpPayload,
 } from "@/lib/protocol";
 import { useAdvancedData } from "../PreferencesProvider";
+import { GovernanceConfigPanel } from "./GovernanceConfigPanel";
 import {
   ActionFeedbackCard,
   EmptyDeploymentNotice,
@@ -78,11 +87,23 @@ export function ComplianceSimulatorTab({
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionFeedbackState | null>(null);
+  const [pendingUnpauseOp, setPendingUnpauseOp] =
+    useState<ScheduledGovernanceOpPayload | null>(null);
+  const [unpauseNowSec, setUnpauseNowSec] = useState<number>(() =>
+    Math.floor(Date.now() / 1000),
+  );
 
   // Limpa feedback obsoleto ao trocar de rede ou modo de execução (AUD7-04)
   useEffect(() => {
     setFeedback(null);
+    setPendingUnpauseOp(null);
   }, [chainId, executionMode]);
+
+  useEffect(() => {
+    if (!pendingUnpauseOp) return;
+    const t = setInterval(() => setUnpauseNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [pendingUnpauseOp]);
 
   const simQuery = useQuery({
     queryKey: [
@@ -283,6 +304,10 @@ export function ComplianceSimulatorTab({
           chainId,
           ...sandboxPayload,
         });
+        if (res.ok && res.governanceOp) {
+          setPendingUnpauseOp(res.governanceOp);
+          setUnpauseNowSec(Math.floor(Date.now() / 1000));
+        }
         setFeedback({
           kind: res.ok ? "success" : "error",
           title: res.ok ? successTitle : "Ação administrativa recusada",
@@ -404,33 +429,119 @@ export function ComplianceSimulatorTab({
                 </strong>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={!canWriteAdmin || busyKey !== null}
-              onClick={() =>
-                runAdminAction(
-                  "togglePause",
-                  { action: "togglePause", token: "EURt", paused: !eurtPaused },
-                  () =>
-                    writeContractAsync({
-                      chainId,
-                      address: contracts.eurt!,
-                      abi: RegulatedTokenAbi,
-                      functionName: eurtPaused ? "unpause" : "pause",
-                    }),
-                  eurtPaused ? "EURt despausado!" : "EURt pausado!",
-                )
-              }
-              className={`min-h-[42px] rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
-                eurtPaused ? "vault-btn-success" : "vault-btn-danger"
-              }`}
-            >
-              {busyKey === "togglePause"
-                ? "Executando…"
-                : eurtPaused
-                  ? "Despausar EURt"
-                  : "Pausar EURt"}
-            </button>
+            {eurtPaused && pendingUnpauseOp ? (
+              <button
+                type="button"
+                disabled={
+                  !canWriteAdmin ||
+                  busyKey !== null ||
+                  pendingUnpauseOp.readyAt > unpauseNowSec
+                }
+                onClick={async () => {
+                  const op = pendingUnpauseOp;
+                  await runAdminAction(
+                    "execUnpauseEurt",
+                    {
+                      action: "executeGovernanceOp",
+                      target: op.target,
+                      data: op.data,
+                      salt: op.salt,
+                      summary: op.summary,
+                    },
+                    () =>
+                      writeContractAsync({
+                        chainId,
+                        address: contracts.protocolTimelock!,
+                        abi: ProtocolTimelockAbi,
+                        functionName: "execute",
+                        args: [op.target, 0n, op.data, zeroHash, op.salt],
+                      }),
+                    "EURt despausado via ProtocolTimelock!",
+                  );
+                  setPendingUnpauseOp(null);
+                }}
+                className="vault-btn-success min-h-[42px] rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-45 cursor-pointer shrink-0"
+              >
+                {busyKey === "execUnpauseEurt"
+                  ? "Executando…"
+                  : pendingUnpauseOp.readyAt > unpauseNowSec
+                    ? `Aguardando Timelock (${Math.max(0, pendingUnpauseOp.readyAt - unpauseNowSec)}s)`
+                    : "Executar Despausa (Timelock)"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!canWriteAdmin || busyKey !== null}
+                onClick={() =>
+                  runAdminAction(
+                    "togglePause",
+                    { action: "togglePause", token: "EURt", paused: !eurtPaused },
+                    async () => {
+                      if (!eurtPaused) {
+                        return writeContractAsync({
+                          chainId,
+                          address: contracts.eurt!,
+                          abi: RegulatedTokenAbi,
+                          functionName: "pause",
+                        });
+                      }
+                      const data = encodeFunctionData({
+                        abi: RegulatedTokenAbi,
+                        functionName: "unpause",
+                      });
+                      const minDelay = await publicClient!.readContract({
+                        address: contracts.protocolTimelock!,
+                        abi: ProtocolTimelockAbi,
+                        functionName: "getMinDelay",
+                      });
+                      const salt = keccak256(
+                        stringToHex(`VAULT_UNPAUSE_EURT_${Date.now()}`),
+                      );
+                      const operationId = await publicClient!.readContract({
+                        address: contracts.protocolTimelock!,
+                        abi: ProtocolTimelockAbi,
+                        functionName: "hashOperation",
+                        args: [contracts.eurt!, 0n, data, zeroHash, salt],
+                      });
+                      const hash = await writeContractAsync({
+                        chainId,
+                        address: contracts.protocolTimelock!,
+                        abi: ProtocolTimelockAbi,
+                        functionName: "schedule",
+                        args: [contracts.eurt!, 0n, data, zeroHash, salt, minDelay],
+                      });
+                      const readyAt =
+                        Math.floor(Date.now() / 1000) + Number(minDelay);
+                      setPendingUnpauseOp({
+                        operationId,
+                        target: contracts.eurt!,
+                        data,
+                        salt,
+                        minDelay: Number(minDelay),
+                        readyAt,
+                        summary: "Despausar EURt (unpause via Timelock)",
+                        token: "EURt",
+                        scheduleTxHash: hash,
+                      });
+                      setUnpauseNowSec(Math.floor(Date.now() / 1000));
+                      return hash;
+                    },
+                    eurtPaused
+                      ? "Despausa de EURt agendada no Timelock!"
+                      : "EURt pausado imediatamente!",
+                  )
+                }
+                className={`min-h-[42px] rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
+                  eurtPaused ? "vault-btn-success" : "vault-btn-danger"
+                }`}
+              >
+                {busyKey === "togglePause"
+                  ? "Executando…"
+                  : eurtPaused
+                    ? "Agendar Despausa EURt"
+                    : "Pausar EURt"}
+              </button>
+            )}
           </div>
 
           <div className="vault-card-elevated rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
@@ -492,6 +603,17 @@ export function ComplianceSimulatorTab({
           </div>
         </div>
       </section>
+
+      {/* Painel No-Code de Governança e Regras (Timelock + Compliance) */}
+      <GovernanceConfigPanel
+        chainId={chainId}
+        executionMode={executionMode}
+        sandboxEnabledForChain={sandboxEnabledForChain}
+        connectedAddress={connectedAddress}
+        walletChainId={walletChainId}
+        refreshNonce={refreshNonce}
+        onRefreshGlobal={onRefreshGlobal}
+      />
 
       {/* Tabela Ao Vivo das 9 Carteiras Sintéticas */}
       <section className="vault-card rounded-2xl overflow-hidden">

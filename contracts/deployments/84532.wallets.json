@@ -1,15 +1,15 @@
 {
   "chainId": 84532,
   "deployer": "0x4089cf9E3a63835646543D17a1B600d14d5Ed61b",
-  "feeCollector": "0xD61484a187562893AaC7De084780F8606b1372b1",
+  "feeCollector": "0x9A38c2F5B115dFc5d2F1d1e5b43699e4eD218b30",
   "networkName": "base-sepolia",
   "seedMeta": {
     "shortKycTtlSeconds": 180,
-    "w5AndW9KycExpiresAt": 1796243556,
-    "w6LockupUntil": 1797294576,
-    "w9LockupUntil": 1797107376
+    "w5AndW9KycExpiresAt": 1796319183,
+    "w6LockupUntil": 1797370203,
+    "w9LockupUntil": 1797183003
   },
-  "seededAt": 1796243372,
+  "seededAt": 1796318999,
   "wallets": {
     "W1": "0x563A85E6226BfC773B7f2697834181C871329F9d",
     "W2": "0xd9588961856CD02DA03A415909EAdAc64880b3E7",

@@ -1,6 +1,6 @@
 {
   "chainId": 84532,
-  "token": "0x20829E13B2b589413A92E312f8C92D3713623e0b",
+  "token": "0x515dBd04e53AAa12b96AE757e2bbE16Bb167e554",
   "proofB1LockupRevert": {
     "from": "0xD59DC7F22b3b101949bcf793BC8C7a094ed610F1",
     "to": "0xd9588961856CD02DA03A415909EAdAc64880b3E7",
@@ -8,10 +8,10 @@
     "expectedError": "SenderLockupActive",
     "errorSelector": "0x5afcd3c4",
     "status": 0,
-    "txHash": "0x2009d71c2eac6040a027ef7366199bdeedc6036d1d887f15004cdd528f0b10a0",
-    "blockNumber": 66608949,
-    "gasUsed": 77118,
-    "explorerUrl": "https://sepolia.basescan.org/tx/0x2009d71c2eac6040a027ef7366199bdeedc6036d1d887f15004cdd528f0b10a0"
+    "txHash": "0xc0dae1fa33505188863c24540813427624e262fbf2fd91ab7498ef33a207b0d3",
+    "blockNumber": 66986572,
+    "gasUsed": 77274,
+    "explorerUrl": "https://sepolia.basescan.org/tx/0xc0dae1fa33505188863c24540813427624e262fbf2fd91ab7498ef33a207b0d3"
   },
   "proofB2UnregisteredRevert": {
     "from": "0x563A85E6226BfC773B7f2697834181C871329F9d",
@@ -20,9 +20,9 @@
     "expectedError": "RecipientNotRegistered",
     "errorSelector": "0x080dc241",
     "status": 0,
-    "txHash": "0x5b4932b215fb04548e95736cd0518f3495c643f7ba3f3658da430515aa1b9ae7",
-    "blockNumber": 66608966,
-    "gasUsed": 72064,
-    "explorerUrl": "https://sepolia.basescan.org/tx/0x5b4932b215fb04548e95736cd0518f3495c643f7ba3f3658da430515aa1b9ae7"
+    "txHash": "0xa7d104ac39040513111dbeaefd5d31ab37597053809de755c9f972474f82ec68",
+    "blockNumber": 66986583,
+    "gasUsed": 72220,
+    "explorerUrl": "https://sepolia.basescan.org/tx/0xa7d104ac39040513111dbeaefd5d31ab37597053809de755c9f972474f82ec68"
   }
 }

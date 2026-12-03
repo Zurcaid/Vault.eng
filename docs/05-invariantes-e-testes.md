@@ -1,7 +1,7 @@
 # 05 — Catálogo Formal de Invariantes, Fuzzing e Evidências de Testes
 
 > [!IMPORTANT]
-> **Escopo de Verificação:** Este documento formaliza as propriedades de segurança (*stateless fuzzing* e *stateful invariants*) comprovadas sobre os contratos `IdentityRegistry`, `ComplianceEngine`, `RegulatedToken` (`EURt` / `USDt` / `GBPt`), `SecondaryMarket` e o módulo plug-in da Fase 8 `ReserveAttestation`, preservando integralmente intactos os 4 contratos centrais auditados (`git diff` vazio).
+> **Escopo de Verificação:** Este documento formaliza as propriedades de segurança (*stateless fuzzing* e *stateful invariants*) comprovadas sobre os contratos `IdentityRegistry`, `ComplianceEngine`, `RegulatedToken` (`EURt` / `USDt` / `GBPt`), `SecondaryMarket`, `ReserveAttestation` e `ProtocolTimelock` (com `AccessControlDefaultAdminRules` e mitigação `AUD8-01`).
 
 ---
 
@@ -22,7 +22,7 @@ flowchart TB
 | Camada | Diretório / Arquivos | Objetivo Principal | Cobertura Atual |
 |---|---|---|---:|
 | **1. Smoke** | `contracts/test/SetupSmoke.t.sol` | Validar OpenZeppelin v5, ERC-165 e determinismo de `W1..W9` | 4 testes |
-| **2. Unitários e Regressão** | `contracts/test/unit/*.t.sol` | Provar cada regra isolada (`0..13`), cenários multi-falha (`M1..M6`), fronteiras exatas, ciclo DvP, concorrência, Prova de Lastro + Pausa Automática e regressões (`AUD-01..AUD-06`) | 103 testes |
+| **2. Unitários e Regressão** | `contracts/test/unit/*.t.sol` | Provar cada regra isolada (`0..13`), cenários multi-falha (`M1..M6`), fronteiras exatas, ciclo DvP, concorrência, Prova de Lastro + Pausa Automática, `ProtocolTimelock` 48h, admin 2-step e regressões (`AUD-01..AUD-06`, `AUD8-01`) | 110 testes |
 | **3. Stateless Fuzzing** | `contracts/test/fuzz/*.t.sol` | Submeter funções críticas (compliance, economia e prova de lastro/auto-pausa) a entradas aleatórias *bounded* | 7 testes × 256 runs (1.792 runs) |
 | **4. Stateful Invariants** | `contracts/test/invariant/*.t.sol` | Executar sequências arbitrárias combinando compliance, tempo, pausa, taxas, mercado secundário e prova de lastro, verificando invariantes após cada transição | 8 invariantes formais (`INV-01..INV-08`) + telemetria (12.800 chamadas) |
 
@@ -118,12 +118,13 @@ forge test -vvv --root contracts
 | `RegulatedTokenTest` | `contracts/test/unit/RegulatedToken.t.sol` | Unitário (Fase 3) | 14 | `_update()`, pausa canônica, upgrade ERC-165, gancho `IReserveAttestation` | **PASS** |
 | `SecondaryMarketTest` | `contracts/test/unit/SecondaryMarket.t.sol` | Unitário + Regressão (Fase 4) | 29 | Exemplo 30 EURt, 5 marcos temporais, DvP, concorrência, `AUD-01`, `AUD-06` | **PASS** |
 | `ReserveAttestationTest` | `contracts/test/unit/ReserveAttestation.t.sol` | Unitário (Fase 8) | 10 | ERC-165, RBAC, Código `13`, pausa automática déficit/perda total/expiração, déficit já pausado, watchdog, recuperação manual-only | **PASS** |
+| `GovernanceTimelockTest` | `contracts/test/unit/GovernanceTimelock.t.sol` | Unitário + Hardening | 7 | Ciclo `schedule → revert antes de 48h → vm.warp → execute`, bloqueio de chamada direta por EOA, transferência admin em 2 etapas (48h), regressão `AUD8-01` (`AutoPauseFailed` sem DoS) e `PAUSER_ROLE` imediato vs. `unpause()` timelocked | **PASS** |
 | `ComplianceFuzzTest` | `contracts/test/fuzz/ComplianceFuzz.t.sol` | Stateless Fuzzing (Fase 5) | 3 | **3 × 256 runs = 768 runs** (`FUZZ-01..FUZZ-03`) | **PASS** |
 | `EconomicsFuzzTest` | `contracts/test/fuzz/EconomicsFuzz.t.sol` | Stateless Fuzzing (Fase 5) | 2 | **2 × 256 runs = 512 runs** (`FUZZ-04..FUZZ-05`) | **PASS** |
 | `ReserveAttestationFuzzTest` | `contracts/test/fuzz/ReserveAttestationFuzz.t.sol` | Stateless Fuzzing (Fase 8) | 2 | **2 × 256 runs = 512 runs** (`FUZZ-06..FUZZ-07`) | **PASS** |
 | `ProtocolInvariantsTest` | `contracts/test/invariant/ProtocolInvariants.t.sol` | Stateful Invariants + Drenagem + Telemetria (Fase 5) | 3 *(1 campanha com 7 `invariant_*` + 2 testes dedicados)* | **128 runs × 50 depth = 6.400 chamadas** (`reverts: 0`, `discards: 0`) + `INV-07` + telemetria | **PASS** |
 | `ReserveAttestationInvariantsTest` | `contracts/test/invariant/ReserveAttestationInvariants.t.sol` | Stateful Invariant `INV-08` + Ciclo Completo (Fase 8) | 2 *(1 invariante `INV-08` + 1 ciclo determinístico)* | **128 runs × 50 depth = 6.400 chamadas** (`INV-08`) + verificação determinística ponta a ponta | **PASS** |
-| **Total Geral** | **11 suítes** | **Fases 2–8** | **119 testes** | **107 unit/smoke + 1.792 fuzz runs + 12.800 invariant calls** | **100% PASS (0 warnings em `contracts/src/`)** |
+| **Total Geral** | **12 suítes** | **Fases 2–8 + Hardening** | **126 testes** | **114 unit/smoke + 1.792 fuzz runs + 12.800 invariant calls** | **100% PASS (0 warnings em `contracts/src/`)** |
 
 ### Distribuição Real das 6.400 Chamadas do `ProtocolHandler` (128 runs × 50 depth)
 

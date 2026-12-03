@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
@@ -17,7 +17,7 @@ import {ISecondaryMarket} from "./interfaces/ISecondaryMarket.sol";
 ///         prevenção de saque/liquidação duplos e cálculo auxiliar de penalidade proporcional e
 ///         Alerta de Proteção ao Vendedor.
 /// @dev Alinhado 1:1 com `ISecondaryMarket.sol`, `docs/03-modelo-economico.md` e `shared/errorCatalog.ts`.
-contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
+contract SecondaryMarket is AccessControlDefaultAdminRules, ReentrancyGuard, ISecondaryMarket {
     using SafeERC20 for IERC20;
 
     /// @notice Papel de governança responsável por taxas, coletor de taxas e pares autorizados.
@@ -52,22 +52,24 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
     mapping(address => mapping(address => bool)) private _allowedPairs;
     mapping(address => mapping(address => uint256)) private _escrowedBalance;
 
-    /// @notice Inicializa o mercado secundário com papéis segregados e parâmetros iniciais de spread.
-    /// @param admin Titular de `DEFAULT_ADMIN_ROLE`.
-    /// @param governance Titular de `GOVERNANCE_ROLE`.
+    /// @notice Inicializa o mercado secundário com papéis segregados, admin em 2 etapas e parâmetros iniciais de spread.
+    /// @param initialAdminDelay Atraso em segundos exigido para transferência de `DEFAULT_ADMIN_ROLE`.
+    /// @param admin Titular inicial de `DEFAULT_ADMIN_ROLE`.
+    /// @param governance Titular de `GOVERNANCE_ROLE` (ex.: `ProtocolTimelock`).
     /// @param initialFeeCollector Endereço receptor das taxas de spread (ex.: tesouraria).
     /// @param initialSellerFeeBps Taxa do vendedor em bps (padrão: 50 = 0,50%).
     /// @param initialBuyerFeeBps Taxa do comprador em bps (padrão: 50 = 0,50%).
     /// @param initialPrimaryFeeBps Taxa de referência do mercado primário em bps (padrão: 50 = 0,50%).
     constructor(
+        uint48 initialAdminDelay,
         address admin,
         address governance,
         address initialFeeCollector,
         uint16 initialSellerFeeBps,
         uint16 initialBuyerFeeBps,
         uint16 initialPrimaryFeeBps
-    ) {
-        if (admin == address(0) || governance == address(0) || initialFeeCollector == address(0)) {
+    ) AccessControlDefaultAdminRules(initialAdminDelay, admin) {
+        if (governance == address(0) || initialFeeCollector == address(0)) {
             revert InvalidAddress();
         }
         if (
@@ -82,7 +84,6 @@ contract SecondaryMarket is AccessControl, ReentrancyGuard, ISecondaryMarket {
             );
         }
 
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(GOVERNANCE_ROLE, governance);
 
         _sellerFeeBps = initialSellerFeeBps;

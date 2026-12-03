@@ -18,6 +18,8 @@
     "contracts:test": "cd contracts && forge test -vvv",
     "sync:abi": "node scripts/sync-abi.mjs",
     "sync:deployments": "node scripts/sync-deployments.mjs",
+    "reserve:reconcile": "node scripts/custodian/reserve-attester-service.mjs",
+    "simulate:economics": "node scripts/simulate-economics.mjs",
     "dev": "npm --workspace web run dev",
     "build": "npm --workspace web run build",
     "start": "npm --workspace web run start",

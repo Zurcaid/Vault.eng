@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {IAccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/IAccessControlDefaultAdminRules.sol";
 
 import {IdentityRegistry} from "../../src/IdentityRegistry.sol";
 import {IIdentityRegistry} from "../../src/interfaces/IIdentityRegistry.sol";
@@ -30,7 +31,7 @@ contract IdentityRegistryTest is Test {
         initialJurisdictions[3] = TestWallets.JURISDICTION_US;
         initialJurisdictions[4] = TestWallets.JURISDICTION_GB;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
     }
 
     // -------------------------------------------------------------------------
@@ -55,11 +56,16 @@ contract IdentityRegistryTest is Test {
     function test_ConstructorRevertsOnZeroAdminOrCompliance() public {
         uint16[] memory empty = new uint16[](0);
 
-        vm.expectRevert(IIdentityRegistry.InvalidWalletAddress.selector);
-        new IdentityRegistry(address(0), compliance, empty);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IAccessControlDefaultAdminRules.AccessControlInvalidDefaultAdmin.selector,
+                address(0)
+            )
+        );
+        new IdentityRegistry(1 days, address(0), compliance, empty);
 
         vm.expectRevert(IIdentityRegistry.InvalidWalletAddress.selector);
-        new IdentityRegistry(admin, address(0), empty);
+        new IdentityRegistry(1 days, admin, address(0), empty);
     }
 
     function test_ConstructorRevertsOnZeroJurisdictionInInitialList() public {
@@ -68,7 +74,7 @@ contract IdentityRegistryTest is Test {
         badList[1] = 0;
 
         vm.expectRevert(abi.encodeWithSelector(IIdentityRegistry.InvalidJurisdiction.selector, uint16(0)));
-        new IdentityRegistry(admin, compliance, badList);
+        new IdentityRegistry(1 days, admin, compliance, badList);
     }
 
     // -------------------------------------------------------------------------

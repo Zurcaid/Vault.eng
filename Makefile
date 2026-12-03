@@ -1,6 +1,6 @@
 export PATH := $(HOME)/.foundry/bin:$(PATH)
 
-.PHONY: setup build test anvil sync-abi sync-deployments deploy-local deploy-base-sepolia deploy-sepolia dev typecheck clean
+.PHONY: setup build test gas-report gas-snapshot anvil sync-abi sync-deployments deploy-local deploy-base-sepolia deploy-sepolia dev typecheck clean
 
 setup:
 	git submodule update --init --recursive
@@ -16,6 +16,12 @@ build:
 
 test:
 	cd "contracts" && forge test -vvv
+
+gas-report:
+	cd "contracts" && forge test --gas-report
+
+gas-snapshot:
+	cd "contracts" && forge snapshot
 
 anvil:
 	anvil --chain-id 31337 --host 127.0.0.1 --port 8545

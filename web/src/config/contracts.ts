@@ -14,17 +14,22 @@ import {
   type GeneratedBlockedProofsRecord,
   type GeneratedDeploymentAddresses,
   type GeneratedDeploymentRecord,
+  type GeneratedProofTxRef,
   type GeneratedProofsRecord,
+  type GeneratedProtocolRoles,
 } from "./deployments.generated";
 
 export type ProtocolContractAddresses = GeneratedDeploymentAddresses;
 export type ProtocolDeploymentRecord = GeneratedDeploymentRecord;
+export type ProtocolRolesMap = GeneratedProtocolRoles;
 export type {
   DemoWalletId,
   DemoWalletsMap,
   GeneratedBlockedProofItem,
   GeneratedBlockedProofsRecord,
+  GeneratedProofTxRef,
   GeneratedProofsRecord,
+  GeneratedProtocolRoles,
 };
 
 const EMPTY_DEPLOYMENT: ProtocolContractAddresses = {
@@ -35,6 +40,7 @@ const EMPTY_DEPLOYMENT: ProtocolContractAddresses = {
   gbpt: null,
   secondaryMarket: null,
   reserveAttestation: null,
+  protocolTimelock: null,
 };
 
 /**

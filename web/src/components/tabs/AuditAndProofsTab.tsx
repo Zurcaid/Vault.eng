@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  encodeFunctionData,
   keccak256,
   parseEventLogs,
   stringToHex,
   zeroAddress,
+  zeroHash,
   type Address,
   type Hash,
   type Log,
@@ -21,6 +23,7 @@ import {
 } from "@rwa/shared";
 import {
   ComplianceEngineAbi,
+  ProtocolTimelockAbi,
   RegulatedTokenAbi,
   ReserveAttestationAbi,
   SecondaryMarketAbi,
@@ -50,6 +53,7 @@ import {
   callSandboxExecute,
   resolveWalletDisplay,
   type RegulatedTokenSymbol,
+  type ScheduledGovernanceOpPayload,
 } from "@/lib/protocol";
 import { useAdvancedData } from "../PreferencesProvider";
 import {
@@ -78,6 +82,40 @@ const BLOCKED_PROOF_REASON_SIMPLE: Readonly<Record<string, string>> = {
 };
 
 type ReservePreset = "HEALTHY_100" | "HEALTHY_120" | "DEFICIT_95";
+
+interface CustodianAssetStatus {
+  symbol: RegulatedTokenSymbol;
+  tokenAddress: Address;
+  accountRef: string;
+  snapshotId: string;
+  updatedAt: string;
+  custodianReserveAtomic: string;
+  onChainSupplyAtomic: string;
+  attestedReserveAtomic: string;
+  coverageBps: number;
+  divergent: boolean;
+  deficit: boolean;
+  healthy: boolean;
+  reasonCode: number;
+  validUntil: string;
+  paused: boolean;
+  autoPauseEnabled: boolean;
+  reportHash: Hash;
+}
+
+interface CustodianStatusResponse {
+  ok: boolean;
+  chainId: number;
+  blockNumber?: string;
+  custodianId?: string;
+  custodianName?: string;
+  snapshotId?: string;
+  updatedAt?: string;
+  assets?: CustodianAssetStatus[];
+  message?: string;
+  txHash?: Hash;
+  explorerUrl?: string | null;
+}
 
 interface TimelineEventItem {
   id: string;
@@ -144,6 +182,11 @@ export function AuditAndProofsTab({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionFeedbackState | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
+  const [pendingUnpauseOp, setPendingUnpauseOp] =
+    useState<ScheduledGovernanceOpPayload | null>(null);
+  const [unpauseNowSec, setUnpauseNowSec] = useState<number>(() =>
+    Math.floor(Date.now() / 1000),
+  );
 
   // Paginação incremental da trilha de auditoria ("Carregar mais")
   const [extraLogs, setExtraLogs] = useState<Log<bigint, number, false>[]>([]);
@@ -155,7 +198,14 @@ export function AuditAndProofsTab({
 
   useEffect(() => {
     setFeedback(null);
+    setPendingUnpauseOp(null);
   }, [chainId, executionMode, selectedToken]);
+
+  useEffect(() => {
+    if (!pendingUnpauseOp) return;
+    const t = setInterval(() => setUnpauseNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [pendingUnpauseOp]);
 
   useEffect(() => {
     setExtraLogs([]);
@@ -351,7 +401,23 @@ export function AuditAndProofsTab({
     },
   });
 
+  // 1B. Leitura do Feed de Custodiante Simulado vs. Oferta On-Chain (/api/custodian)
+  const custodianQuery = useQuery({
+    queryKey: ["custodian-feed-status", chainId, refreshNonce],
+    enabled: Boolean(isDeployed && contracts.reserveAttestation),
+    refetchInterval: 20_000,
+    retry: 1,
+    queryFn: async (): Promise<CustodianStatusResponse | null> => {
+      const res = await fetch(`/api/custodian?chainId=${chainId}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as CustodianStatusResponse;
+    },
+  });
+
   const protocolAddresses = [
+    contracts.protocolTimelock,
     contracts.complianceEngine,
     contracts.secondaryMarket,
     contracts.identityRegistry,
@@ -444,6 +510,57 @@ export function AuditAndProofsTab({
             titleTechnical: `Pausa automática acionada em ${sym} (${rLabel.technical})`,
             detailSimple: `Oferta: ${formatTokenAmount(supply)} ${sym} · Lastro: ${formatTokenAmount(reserveAmt)} ${sym} · Acionado por: ${fmtAddr(triggeredBy, false)}`,
             detailTechnical: `Oferta: ${formatTokenAmount(supply)} ${sym} · Lastro: ${formatTokenAmount(reserveAmt)} ${sym} · Disparado por: ${fmtAddr(triggeredBy, true)}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "AutoPauseFailed") {
+          const token = args.token as Address;
+          const sym = resolveTokenSymbolByAddress(token);
+          items.push({
+            id: `autopause-failed-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Alerta Auto-Pausa · ${sym}`,
+            badgeTechnical: `AutoPauseFailed · ${sym}`,
+            badgeCls:
+              "bg-warning-soft text-warning-text border border-warning-border",
+            titleSimple: `Atestação gravada, mas auto-pausa falhou em ${sym}`,
+            titleTechnical: `AutoPauseFailed em ${sym} (AUD8-01 mitigado — sem DoS)`,
+            detailSimple:
+              "A atestação de déficit foi persistida sem bloqueio; verifique a permissão PAUSER_ROLE.",
+            detailTechnical:
+              "try/catch evitou revert de publishAttestation() com PAUSER_ROLE revogada.",
+          });
+          continue;
+        }
+
+        if (ev.eventName === "CallScheduled" || ev.eventName === "CallExecuted") {
+          const idHash = args.id as Hash;
+          const target = args.target as Address;
+          const isScheduled = ev.eventName === "CallScheduled";
+          const delay = typeof args.delay === "bigint" ? args.delay : 0n;
+          items.push({
+            id: `${ev.eventName.toLowerCase()}-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: isScheduled ? "Governança Agendada" : "Governança Executada",
+            badgeTechnical: `${ev.eventName} · Timelock`,
+            badgeCls: isScheduled
+              ? "bg-gold-soft text-gold border border-gold-border"
+              : "bg-success-soft text-success-text border border-success-border",
+            titleSimple: isScheduled
+              ? "Alteração estrutural agendada no Timelock"
+              : "Alteração estrutural executada via Timelock",
+            titleTechnical: isScheduled
+              ? `CallScheduled no ProtocolTimelock (delay ${delay.toString()}s)`
+              : "CallExecuted no ProtocolTimelock",
+            detailSimple: `Contrato alvo: ${resolveTokenSymbolByAddress(target)}`,
+            detailTechnical: `opId: ${shortenHash(idHash)} · Alvo: ${shortenAddress(target)}`,
           });
           continue;
         }
@@ -832,10 +949,54 @@ export function AuditAndProofsTab({
 
   const refreshReserveAndFeed = async () => {
     // Atualiza imediatamente o painel de lastro/pausa antes de liberar o botão
-    await governanceQuery.refetch();
+    await Promise.all([governanceQuery.refetch(), custodianQuery.refetch()]);
     onRefreshGlobal();
     // Atualiza o feed de eventos em segundo plano sem travar os botões
     void eventsQuery.refetch();
+  };
+
+  const handleCustodianAction = async (
+    mode: "update_mock" | "reconcile",
+    preset?: ReservePreset,
+  ) => {
+    const key = mode === "reconcile" ? "custodian-reconcile" : `custodian-${preset ?? "mock"}`;
+    setBusyKey(key);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/custodian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chainId,
+          token: selectedToken,
+          mode,
+          ...(preset ? { preset } : {}),
+        }),
+      });
+      const data = (await res.json()) as CustodianStatusResponse;
+      setFeedback({
+        kind: data.ok ? "success" : "error",
+        title: data.ok
+          ? mode === "reconcile"
+            ? `Reconciliação automática concluída (${selectedToken})`
+            : `Saldo do custodiante simulado atualizado (${selectedToken})`
+          : "Falha no serviço de custódia/reconciliação",
+        message:
+          data.message ??
+          (data.ok ? "Operação concluída com sucesso." : "Erro ao processar reconciliação."),
+        txHash: data.txHash ?? null,
+        explorerUrl: data.explorerUrl ?? null,
+      });
+      await refreshReserveAndFeed();
+    } catch (err) {
+      setFeedback({
+        kind: "error",
+        title: "Erro de comunicação com o Custodiante",
+        message: err instanceof Error ? err.message : "Falha inesperada.",
+      });
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   const handlePublishPreset = async (preset: ReservePreset) => {
@@ -932,6 +1093,59 @@ export function AuditAndProofsTab({
     setFeedback(null);
 
     try {
+      if (pendingUnpauseOp) {
+        // Etapa 2/2: executar operação já agendada no ProtocolTimelock
+        if (isSandboxReady) {
+          const res = await callSandboxExecute({
+            chainId,
+            action: "executeGovernanceOp",
+            persona: "ADMIN",
+            target: pendingUnpauseOp.target,
+            data: pendingUnpauseOp.data,
+            salt: pendingUnpauseOp.salt,
+            summary: pendingUnpauseOp.summary,
+          });
+          if (res.ok) setPendingUnpauseOp(null);
+          setFeedback({
+            kind: res.ok ? "success" : "error",
+            title: res.ok
+              ? `${selectedToken} despausado via ProtocolTimelock!`
+              : "Aguarde o fim do delay do Timelock",
+            message: res.message,
+            txHash: res.txHash,
+            explorerUrl: res.explorerUrl,
+            decodedError: res.decodedError,
+            errorName: res.errorName,
+          });
+        } else if (isWalletReady && publicClient && contracts.protocolTimelock) {
+          const txHash = await writeContractAsync({
+            address: contracts.protocolTimelock,
+            abi: ProtocolTimelockAbi,
+            functionName: "execute",
+            args: [
+              pendingUnpauseOp.target,
+              0n,
+              pendingUnpauseOp.data,
+              zeroHash,
+              pendingUnpauseOp.salt,
+            ],
+            chainId,
+          });
+          await publicClient.waitForTransactionReceipt({ hash: txHash });
+          setPendingUnpauseOp(null);
+          setFeedback({
+            kind: "success",
+            title: `${selectedToken} despausado via ProtocolTimelock!`,
+            message: `Ciclo institucional concluído: movimentações de ${selectedToken} restauradas após delay do Timelock.`,
+            txHash,
+            explorerUrl: getExplorerTxUrl(chainId, txHash),
+          });
+        }
+        await refreshReserveAndFeed();
+        return;
+      }
+
+      // Etapa 1/2: agendar unpause() no ProtocolTimelock
       if (isSandboxReady) {
         const res = await callSandboxExecute({
           chainId,
@@ -940,29 +1154,70 @@ export function AuditAndProofsTab({
           token: selectedToken,
           paused: false,
         });
+        if (res.ok && res.governanceOp) {
+          setPendingUnpauseOp(res.governanceOp);
+          setUnpauseNowSec(Math.floor(Date.now() / 1000));
+        }
         setFeedback({
           kind: res.ok ? "success" : "error",
           title: res.ok
-            ? `${selectedToken} despausado manualmente pela governança`
-            : "Falha ao despausar ativo",
+            ? `Despausa de ${selectedToken} agendada no Timelock`
+            : "Falha ao agendar despausa",
           message: res.message,
           txHash: res.txHash,
           explorerUrl: res.explorerUrl,
           decodedError: res.decodedError,
           errorName: res.errorName,
         });
-      } else if (isWalletReady && publicClient) {
-        const txHash = await writeContractAsync({
-          address: selectedTokenAddress,
+      } else if (isWalletReady && publicClient && contracts.protocolTimelock) {
+        const data = encodeFunctionData({
           abi: RegulatedTokenAbi,
           functionName: "unpause",
+        });
+        const minDelay = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "getMinDelay",
+        });
+        const salt = keccak256(
+          stringToHex(`VAULT_AUDIT_UNPAUSE_${selectedToken}_${Date.now()}`),
+        );
+        const operationId = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "hashOperation",
+          args: [selectedTokenAddress, 0n, data, zeroHash, salt],
+        });
+        const txHash = await writeContractAsync({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "schedule",
+          args: [selectedTokenAddress, 0n, data, zeroHash, salt, minDelay],
           chainId,
         });
         await publicClient.waitForTransactionReceipt({ hash: txHash });
+        const readyTs = await publicClient.readContract({
+          address: contracts.protocolTimelock,
+          abi: ProtocolTimelockAbi,
+          functionName: "getTimestamp",
+          args: [operationId],
+        });
+        setPendingUnpauseOp({
+          operationId,
+          target: selectedTokenAddress,
+          data,
+          salt,
+          minDelay: Number(minDelay),
+          readyAt: Number(readyTs),
+          summary: `Retomar negociação de ${selectedToken} (unpause via Timelock)`,
+          token: selectedToken,
+          scheduleTxHash: txHash,
+        });
+        setUnpauseNowSec(Math.floor(Date.now() / 1000));
         setFeedback({
           kind: "success",
-          title: `${selectedToken} despausado manualmente pela governança`,
-          message: `Ciclo institucional concluído: movimentações de ${selectedToken} restauradas após confirmação do lastro.`,
+          title: `Despausa de ${selectedToken} agendada no Timelock`,
+          message: `Aguarde ${minDelay.toString()}s e clique em "Executar Despausa no Timelock".`,
           txHash,
           explorerUrl: getExplorerTxUrl(chainId, txHash),
         });
@@ -1055,6 +1310,11 @@ export function AuditAndProofsTab({
     address: Address | null;
   }[] = [
     {
+      labelSimple: "Governança com Atraso (Timelock)",
+      labelTechnical: "ProtocolTimelock",
+      address: contracts.protocolTimelock,
+    },
+    {
       labelSimple: "Registro de Identidades (KYC)",
       labelTechnical: "IdentityRegistry",
       address: contracts.identityRegistry,
@@ -1090,6 +1350,12 @@ export function AuditAndProofsTab({
       address: reserveAddr ?? null,
     },
   ];
+
+  const selectedCustodianAsset =
+    custodianQuery.data?.assets?.find((a) => a.symbol === selectedToken) ?? null;
+  const unpauseRemainingSec = pendingUnpauseOp
+    ? Math.max(0, pendingUnpauseOp.readyAt - unpauseNowSec)
+    : 0;
 
   // Determina badge e paleta de saúde do lastro
   const coverage = reserve
@@ -1251,6 +1517,52 @@ export function AuditAndProofsTab({
               );
             })}
           </div>
+          {/* Papéis Segregados (RBAC + Admin 2-Step + Timelock) */}
+          {deployment.roles && (
+            <div className="vault-card-elevated rounded-xl p-4 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-ink uppercase tracking-[0.06em]">
+                  Segregação de Papéis Operacionais
+                </span>
+                <span className="rounded-full bg-gold-soft border border-gold-border px-2.5 py-0.5 font-mono text-[11px] font-semibold text-gold">
+                  Admin 2-Step 48h · Timelock {deployment.timelockMinDelay ?? 15}s
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  { label: "Admin (2-Step)", addr: deployment.roles.admin },
+                  { label: "Compliance (KYC)", addr: deployment.roles.compliance },
+                  { label: "Emissor (Mint/Burn)", addr: deployment.roles.issuer },
+                  { label: "Governança / Pauser", addr: deployment.roles.governance },
+                  { label: "Auditor (Attester)", addr: deployment.roles.attester },
+                  { label: "Tesouraria (Fees)", addr: deployment.feeCollector },
+                ].map((r) => (
+                  <div
+                    key={r.label}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated-soft/60 px-2.5 py-1.5"
+                  >
+                    <span className="font-semibold text-ink-secondary">{r.label}</span>
+                    {r.addr ? (
+                      advancedData ? (
+                        <a
+                          href={getExplorerAddressUrl(chainId, r.addr) ?? "#"}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-gold hover:underline"
+                        >
+                          {shortenAddress(r.addr)} ↗
+                        </a>
+                      ) : (
+                        <span className="text-success-text font-semibold">Segregado ✓</span>
+                      )
+                    ) : (
+                      <span className="text-ink-muted">—</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Card Evoluído: Prova de Lastro + Pausa Automática */}
@@ -1510,13 +1822,21 @@ export function AuditAndProofsTab({
                     </p>
                     <button
                       type="button"
-                      disabled={!canManualUnpause || busyKey !== null}
+                      disabled={
+                        !canManualUnpause ||
+                        busyKey !== null ||
+                        (Boolean(pendingUnpauseOp) && unpauseRemainingSec > 0)
+                      }
                       onClick={handleManualUnpause}
                       className="vault-btn-success w-full min-h-[44px] rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-45 cursor-pointer"
                     >
                       {busyKey === "manual-unpause"
-                        ? "Despausando ativo…"
-                        : `Despausar ${selectedToken} Manualmente`}
+                        ? "Processando no Timelock…"
+                        : pendingUnpauseOp
+                          ? unpauseRemainingSec > 0
+                            ? `Aguardando Timelock (${unpauseRemainingSec}s)…`
+                            : `Executar Despausa de ${selectedToken} no Timelock`
+                          : `Agendar Despausa de ${selectedToken} (Timelock)`}
                     </button>
                   </div>
                 )}
@@ -1568,20 +1888,123 @@ export function AuditAndProofsTab({
                         : "Executar Watchdog de Lastro"}
                   </button>
 
-                  {/* Botão dedicado de Despausa Manual (visível sempre que o token estiver pausado mas ainda não no banner verde, ou como ação explícita) */}
+                  {/* Botão dedicado de Despausa Manual via Timelock */}
                   {reserve.tokenPaused && !reserve.healthy && (
                     <button
                       type="button"
-                      disabled={!canManualUnpause || busyKey !== null}
+                      disabled={
+                        !canManualUnpause ||
+                        busyKey !== null ||
+                        (Boolean(pendingUnpauseOp) && unpauseRemainingSec > 0)
+                      }
                       onClick={handleManualUnpause}
                       className="sm:col-span-2 vault-btn-warning min-h-[44px] rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-45 cursor-pointer"
                     >
                       {busyKey === "manual-unpause"
-                        ? "Despausando ativo…"
-                        : `Despausar ${selectedToken} Manualmente (Governança)`}
+                        ? "Processando no Timelock…"
+                        : pendingUnpauseOp
+                          ? unpauseRemainingSec > 0
+                            ? `Aguardando Timelock (${unpauseRemainingSec}s)…`
+                            : `Executar Despausa de ${selectedToken} no Timelock`
+                          : `Agendar Despausa de ${selectedToken} (Timelock)`}
                     </button>
                   )}
                 </div>
+
+                {/* Serviço Automatizado de Custódia & Reconciliação (Custodiante Simulado → On-Chain) */}
+                {selectedCustodianAsset && (
+                  <div className="pt-4 border-t border-subtle space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-sm font-bold text-ink">
+                          Feed do Custodiante Simulado → Reconciliação Automática
+                        </span>
+                        <div className="text-xs text-ink-muted">
+                          {custodianQuery.data?.custodianName ??
+                            "Vault Institutional Custody"}{" "}
+                          · Conta{" "}
+                          <span className="font-mono text-ink-secondary">
+                            {selectedCustodianAsset.accountRef}
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold border ${
+                          selectedCustodianAsset.deficit
+                            ? "bg-danger-soft text-danger-text border-danger-border"
+                            : selectedCustodianAsset.divergent
+                              ? "bg-warning-soft text-warning-text border-warning-border"
+                              : "bg-success-soft text-success-text border-success-border"
+                        }`}
+                      >
+                        {selectedCustodianAsset.deficit
+                          ? "DÉFICIT NO CUSTODIANTE"
+                          : selectedCustodianAsset.divergent
+                            ? "DIVERGENTE DO ON-CHAIN"
+                            : "SINCRONIZADO"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+                      <div className="rounded-lg border border-subtle bg-elevated-soft/70 p-2.5">
+                        <div className="font-sans text-ink-muted">Custodiante</div>
+                        <div className="font-bold text-ink mt-0.5">
+                          {formatTokenAmount(
+                            BigInt(selectedCustodianAsset.custodianReserveAtomic),
+                          )}{" "}
+                          {selectedToken}
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-subtle bg-elevated-soft/70 p-2.5">
+                        <div className="font-sans text-ink-muted">Oferta On-Chain</div>
+                        <div className="font-bold text-ink mt-0.5">
+                          {formatTokenAmount(
+                            BigInt(selectedCustodianAsset.onChainSupplyAtomic),
+                          )}{" "}
+                          {selectedToken}
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-subtle bg-elevated-soft/70 p-2.5">
+                        <div className="font-sans text-ink-muted">Atestado</div>
+                        <div className="font-bold text-ink mt-0.5">
+                          {formatTokenAmount(
+                            BigInt(selectedCustodianAsset.attestedReserveAtomic),
+                          )}{" "}
+                          {selectedToken}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() => handleCustodianAction("update_mock", "DEFICIT_95")}
+                        className="vault-btn-secondary min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-45 cursor-pointer"
+                      >
+                        Simular Saída Custodiante (95%)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() => handleCustodianAction("update_mock", "HEALTHY_100")}
+                        className="vault-btn-secondary min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-45 cursor-pointer"
+                      >
+                        Repor Custódia (100%)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isSandboxReady || busyKey !== null}
+                        onClick={() => handleCustodianAction("reconcile")}
+                        className="vault-btn-gold min-h-[36px] rounded-lg px-4 py-1.5 text-xs font-bold disabled:opacity-45 cursor-pointer"
+                      >
+                        {busyKey === "custodian-reconcile"
+                          ? "Reconciliando on-chain…"
+                          : "Executar Ciclo de Reconciliação (Custodiante → On-Chain)"}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
                   <strong className="text-ink">Ciclo seguro:</strong> Simular
@@ -1649,16 +2072,16 @@ export function AuditAndProofsTab({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-            {/* Provas de Execução (P2P, M1, DvP) */}
+            {/* Provas de Execução (P2P, M1, DvP e Oferta Aberta Demo) com hashes e links Basescan */}
             {deployment.proofs && (
               <>
-                <div className="rounded-xl border border-success-border bg-success-soft p-4.5 space-y-2">
+                <div className="rounded-xl border border-success-border bg-success-soft p-4.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-ink">
                       Prova 1 · Transferência P2P Aprovada
                     </span>
                     <span className="vault-btn-success rounded-full px-3 py-0.5 text-xs font-bold">
-                      {advancedData ? "SUCCESS" : "APROVADA"}
+                      {advancedData ? "SUCCESS (status = 1)" : "APROVADA"}
                     </span>
                   </div>
                   <p className="text-ink-secondary leading-relaxed">
@@ -1670,9 +2093,35 @@ export function AuditAndProofsTab({
                     </span>{" "}
                     enviados de W1 para W2 com compliance 100% válido.
                   </p>
+                  {deployment.proofs.proof1P2P.txHash && (
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-xs pt-1">
+                      {advancedData && (
+                        <span className="text-ink">
+                          Tx: {shortenHash(deployment.proofs.proof1P2P.txHash)}
+                          {deployment.proofs.proof1P2P.blockNumber
+                            ? ` · Bloco #${deployment.proofs.proof1P2P.blockNumber.toLocaleString("pt-BR")}`
+                            : ""}
+                        </span>
+                      )}
+                      {(deployment.proofs.proof1P2P.explorerUrl ??
+                        getExplorerTxUrl(chainId, deployment.proofs.proof1P2P.txHash)) && (
+                        <a
+                          href={
+                            (deployment.proofs.proof1P2P.explorerUrl ??
+                              getExplorerTxUrl(chainId, deployment.proofs.proof1P2P.txHash))!
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-sans font-semibold text-success-text underline hover:opacity-80"
+                        >
+                          {advancedData ? "Ver no explorador ↗" : "Ver comprovante público ↗"}
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                <div className="rounded-xl border border-warning-border bg-warning-soft p-4.5 space-y-2">
+                <div className="rounded-xl border border-warning-border bg-warning-soft p-4.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-ink">
                       Prova 2 · Auditoria Multi-Falha M1
@@ -1707,9 +2156,35 @@ export function AuditAndProofsTab({
                     </span>
                     ).
                   </p>
+                  {deployment.proofs.proof2AuditM1.txHash && (
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-xs pt-1">
+                      {advancedData && (
+                        <span className="text-ink">
+                          Tx: {shortenHash(deployment.proofs.proof2AuditM1.txHash)}
+                          {deployment.proofs.proof2AuditM1.blockNumber
+                            ? ` · Bloco #${deployment.proofs.proof2AuditM1.blockNumber.toLocaleString("pt-BR")}`
+                            : ""}
+                        </span>
+                      )}
+                      {(deployment.proofs.proof2AuditM1.explorerUrl ??
+                        getExplorerTxUrl(chainId, deployment.proofs.proof2AuditM1.txHash)) && (
+                        <a
+                          href={
+                            (deployment.proofs.proof2AuditM1.explorerUrl ??
+                              getExplorerTxUrl(chainId, deployment.proofs.proof2AuditM1.txHash))!
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-sans font-semibold text-warning-text underline hover:opacity-80"
+                        >
+                          {advancedData ? "Ver no explorador ↗" : "Ver comprovante público ↗"}
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                <div className="rounded-xl border border-gold-border bg-gold-soft p-4.5 space-y-2 md:col-span-2">
+                <div className="rounded-xl border border-gold-border bg-gold-soft p-4.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-ink">
                       Prova 3 · Liquidação Atômica DvP (Oferta #
@@ -1750,7 +2225,125 @@ export function AuditAndProofsTab({
                     </span>
                     .
                   </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
+                    {deployment.proofs.proof3DvP.txHash && (
+                      <a
+                        href={
+                          (deployment.proofs.proof3DvP.explorerUrl ??
+                            getExplorerTxUrl(chainId, deployment.proofs.proof3DvP.txHash)) ?? "#"
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-gold underline hover:opacity-80"
+                      >
+                        {advancedData
+                          ? `acceptBid (${shortenHash(deployment.proofs.proof3DvP.txHash)}) ↗`
+                          : "Comprovante da liquidação DvP ↗"}
+                      </a>
+                    )}
+                    {advancedData && deployment.proofs.proof3DvP.createOfferTx?.txHash && (
+                      <a
+                        href={
+                          (deployment.proofs.proof3DvP.createOfferTx.explorerUrl ??
+                            getExplorerTxUrl(
+                              chainId,
+                              deployment.proofs.proof3DvP.createOfferTx.txHash,
+                            )) ?? "#"
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-ink-secondary underline hover:text-ink"
+                      >
+                        createOffer ↗
+                      </a>
+                    )}
+                    {advancedData && deployment.proofs.proof3DvP.submitBidTx?.txHash && (
+                      <a
+                        href={
+                          (deployment.proofs.proof3DvP.submitBidTx.explorerUrl ??
+                            getExplorerTxUrl(
+                              chainId,
+                              deployment.proofs.proof3DvP.submitBidTx.txHash,
+                            )) ?? "#"
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-ink-secondary underline hover:text-ink"
+                      >
+                        submitBid ↗
+                      </a>
+                    )}
+                  </div>
                 </div>
+
+                {deployment.proofs.proof4OpenDemo && (
+                  <div className="rounded-xl border border-subtle bg-elevated-soft p-4.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-ink">
+                        Prova 4 · Oferta &amp; Proposta Abertas (Oferta #
+                        {deployment.proofs.proof4OpenDemo.offerId} / Bid #
+                        {deployment.proofs.proof4OpenDemo.bidId})
+                      </span>
+                      <span className="rounded-full bg-gold-soft border border-gold-border px-3 py-0.5 text-xs font-bold text-gold">
+                        {advancedData ? "OPEN ESCROW" : "EM CUSTÓDIA"}
+                      </span>
+                    </div>
+                    <p className="text-ink-secondary leading-relaxed">
+                      Oferta aberta de{" "}
+                      <strong className="font-mono text-ink">
+                        {formatTokenAmount(
+                          BigInt(deployment.proofs.proof4OpenDemo.baseAmountEurt),
+                        )}{" "}
+                        EURt
+                      </strong>{" "}
+                      com proposta em escrow de{" "}
+                      <strong className="font-mono text-ink">
+                        {formatTokenAmount(
+                          BigInt(deployment.proofs.proof4OpenDemo.grossPriceUsdt),
+                        )}{" "}
+                        USDt
+                      </strong>{" "}
+                      pronta para aceite ou cancelamento ao vivo.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
+                      {deployment.proofs.proof4OpenDemo.txHash && (
+                        <a
+                          href={
+                            (deployment.proofs.proof4OpenDemo.explorerUrl ??
+                              getExplorerTxUrl(
+                                chainId,
+                                deployment.proofs.proof4OpenDemo.txHash,
+                              )) ?? "#"
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-gold underline hover:opacity-80"
+                        >
+                          {advancedData
+                            ? `submitBid (${shortenHash(deployment.proofs.proof4OpenDemo.txHash)}) ↗`
+                            : "Ver proposta no explorador ↗"}
+                        </a>
+                      )}
+                      {advancedData &&
+                        deployment.proofs.proof4OpenDemo.createOfferTx?.txHash && (
+                          <a
+                            href={
+                              (deployment.proofs.proof4OpenDemo.createOfferTx.explorerUrl ??
+                                getExplorerTxUrl(
+                                  chainId,
+                                  deployment.proofs.proof4OpenDemo.createOfferTx.txHash,
+                                )) ?? "#"
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono text-ink-secondary underline hover:text-ink"
+                          >
+                            createOffer ↗
+                          </a>
+                        )}
+                    </div>
+                  </div>
+                )}
               </>
             )}
 

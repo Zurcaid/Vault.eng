@@ -110,13 +110,15 @@ contract ComplianceFuzzTest is Test {
         initialJurisdictions[3] = TestWallets.JURISDICTION_US;
         initialJurisdictions[4] = TestWallets.JURISDICTION_GB;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engine = new ComplianceEngine(admin, governance, address(registry), 2000);
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engine = new ComplianceEngine(1 days, admin, governance, address(registry), 2000);
         token = new RegulatedToken(
             "Euro Tokenizado Ficticio",
             "EURt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );

@@ -4,38 +4,40 @@ Este documento define o modelo de governança on-chain baseado em **OpenZeppelin
 
 ---
 
-## 1. Separação de Papéis (RBAC — OpenZeppelin v5)
+## 1. Separação de Papéis (RBAC — OpenZeppelin v5 + `AccessControlDefaultAdminRules` + `ProtocolTimelock`)
 
-Nenhuma chave única deve acumular funções operacionais de compliance, emissão monetária e alteração de regras estruturais. O protocolo adota quatro papéis estritamente segregados:
+Nenhuma chave única acumula funções operacionais de compliance, emissão monetária, governança estrutural e atestação de lastro. Todos os 5 contratos centrais herdam **`AccessControlDefaultAdminRules`** (transferência de `DEFAULT_ADMIN_ROLE` em **2 etapas** com atraso obrigatório de **48 horas** / `172.800s` — `beginDefaultAdminTransfer` → espera → `acceptDefaultAdminTransfer`), e o **`ProtocolTimelock`** (`TimelockController`) atua como titular exclusivo de `GOVERNANCE_ROLE` para alterações estruturais e `unpause()`.
 
-| Papel (`bytes32`) | Definição Solidity | Responsabilidades Exclusivas | Princípio de Segregação |
-|---|---|---|---|
-| **`DEFAULT_ADMIN_ROLE`** | `0x0000...0000` (OpenZeppelin) | Conceder e revogar os demais papéis (`grantRole`, `revokeRole`). | Em produção: **Multisig (ex.: Safe 3/5) + Timelock**. Não executa operações cotidianas de KYC ou `mint`. |
-| **`COMPLIANCE_ROLE`** | `keccak256("COMPLIANCE_ROLE")` | Cadastrar/atualizar carteiras no `IdentityRegistry`, definir `lockupUntil` e `kycExpiresAt`, revogar carteiras (`revokeIdentity`), gerenciar `allowedJurisdictions`. | Não pode emitir/queimar tokens nem trocar o `ComplianceEngine`. |
-| **`ISSUER_ROLE`** | `keccak256("ISSUER_ROLE")` | Executar `mint` (emissão primária) e `burn` (resgate/queima) no `RegulatedToken`. | Não pode aprovar carteiras nem relaxar regras de compliance (mesmo o `ISSUER_ROLE` sofre validação do `ComplianceEngine` e de `IReserveAttestation` no `mint`). |
-| **`GOVERNANCE_ROLE`** | `keccak256("GOVERNANCE_ROLE")` | Atualizar o ponteiro `complianceEngine` no token (`setComplianceEngine`), ajustar `maxConcentrationBps` e `enforceConcentrationOnMint`, gerenciar `setSystemExempt` (`SecondaryMarket` / `feeCollector`) e `setEscrowContract` (exclusivamente `SecondaryMarket`), pausar/despausar o token (`pause`/`unpause`), conectar `reserveAttestation` (`setReserveAttestation`), habilitar pausa automática de lastro (`setAutoPauseEnabled`), atualizar spreads/collector do `SecondaryMarket`. | Separa mudanças estruturais de protocolo da operação diária de clientes e emissões. |
-| **`ATTESTER_ROLE`** *(Fase 8)* | `keccak256("ATTESTER_ROLE")` | Publicar atestações técnicas de lastro (`attestReserve` / `publishAttestation`) no `ReserveAttestation` (Zero PII: saldo em custódia, validade e `reportHash`). | Não pode emitir/queimar tokens, aprovar identidades nem despausar tokens (`unpause()` permanece exclusivo da governança humana). |
+| Papel (`bytes32`) | Definição Solidity | Titular em Base Sepolia (`84532`) | Responsabilidades Exclusivas | Princípio de Segregação |
+|---|---|---|---|---|
+| **`DEFAULT_ADMIN_ROLE`** | `0x0000...0000` (`AccessControlDefaultAdminRules`) | `0x4089cf9E...d5Ed61b` (`ADMIN` / Deployer; transferência 2-step 48h) | Conceder/revogar papéis operacionais (`grantRole`/`revokeRole`). | Em produção: **Multisig Safe 3/5** com delay de 48h na sucessão. Não executa KYC, `mint` nem mudanças de regras. |
+| **`COMPLIANCE_ROLE`** | `keccak256("COMPLIANCE_ROLE")` | `0xD61484a1...6b1372b1` (HD `#10`) | Cadastrar/atualizar carteiras no `IdentityRegistry`, definir `lockupUntil` e `kycExpiresAt`, revogar carteiras (`revokeIdentity`), gerenciar `allowedJurisdictions`. | Não pode emitir/queimar tokens, pausar ativos nem trocar o `ComplianceEngine`. |
+| **`ISSUER_ROLE`** | `keccak256("ISSUER_ROLE")` | `0x0f1C94f6...71b9153` (HD `#11`) | Executar `mint` (emissão primária) e `burn` (resgate/queima) no `RegulatedToken`. | Não pode aprovar carteiras nem relaxar regras de compliance (sofre validação do `ComplianceEngine` e de `IReserveAttestation` no `mint`). |
+| **`GOVERNANCE_ROLE`** *(Timelock)* | `keccak256("GOVERNANCE_ROLE")` | **`ProtocolTimelock`** (`0x7B3CeF6E...E939BFF9`), proposto/executado por `0x13EdDf9A...c857068` (HD `#12`) | Alterações estruturais sujeitas a **delay de timelock** (`15s` na Base Sepolia para demonstração; **`48h` (`172.800s`)** em produção/testes): `setComplianceEngine`, `setReserveAttestation`, `setMaxConcentrationBps`, `setEnforceConcentrationOnMint`, `setSystemExempt`, `setEscrowContract`, `setFeeConfig`, `setPairAllowed`, `setAutoPauseEnabled` e **`unpause()`**. | Toda mudança estrutural ou retomada pós-pausa é publicamente agendada (`CallScheduled`) antes da execução (`CallExecuted`), dando janela de auditoria e saída. |
+| **`PAUSER_ROLE`** *(Emergencial)* | `keccak256("PAUSER_ROLE")` | `ReserveAttestation` (`0x92762Be7...BAde433f`) + Governança Emergencial (`0x13EdDf9A...c857068`, HD `#12`) | **Exclusivamente `pause()` imediato** no `RegulatedToken` (sem delay de timelock) em incidentes de segurança ou déficit/expiração de lastro. | **Privilégio mínimo:** `PAUSER_ROLE` pode pausar imediatamente, mas **jamais** pode chamar `unpause()`, alterar taxas ou trocar o motor de compliance. |
+| **`ATTESTER_ROLE`** *(Fase 8)* | `keccak256("ATTESTER_ROLE")` | `0x3F6c316c...9fd3d404` (HD `#13`) | Publicar atestações técnicas de lastro (`attestReserve` / `publishAttestation`) no `ReserveAttestation` (Zero PII: saldo em custódia, validade e `reportHash`). | Não pode emitir/queimar tokens, aprovar identidades nem despausar tokens. |
 
 ### Matriz de Permissões por Contrato
 
-| Função / Ação | Contrato | `DEFAULT_ADMIN` | `COMPLIANCE` | `ISSUER` | `GOVERNANCE` | Público |
-|---|---|:---:|:---:|:---:|:---:|:---:|
-| `grantRole` / `revokeRole` | Todos | Sim | Não | Não | Não | Não |
-| `setIdentity` / `renewKyc` / `setLockup` / `revokeIdentity` | `IdentityRegistry` | Não | **Sim** | Não | Não | Não |
-| `setJurisdictionAllowed` | `IdentityRegistry` | Não | **Sim** | Não | Não | Não |
-| `setMaxConcentrationBps` / `setEnforceConcentrationOnMint` | `ComplianceEngine` | Não | Não | Não | **Sim** | Não |
-| `setSystemExempt` *(destinatários de sistema: `SecondaryMarket` e `feeCollector`)* | `ComplianceEngine` | Não | Não | Não | **Sim** | Não |
-| `setEscrowContract` *(escrow autorizado como remetente: exclusivamente `SecondaryMarket`)* | `ComplianceEngine` | Não | Não | Não | **Sim** | Não |
-| `setComplianceEngine` (upgrade versionado) | `RegulatedToken` | Não | Não | Não | **Sim** | Não |
-| `setReserveAttestation` (gancho futuro) | `RegulatedToken` | Não | Não | Não | **Sim** | Não |
-| `pause` / `unpause` | `RegulatedToken` | Não | Não | Não | **Sim** | Não |
-| `mint` / `burn` | `RegulatedToken` | Não | Não | **Sim** | Não | Não |
-| `setFeeConfig` / `setPairAllowed` | `SecondaryMarket` | Não | Não | Não | **Sim** | Não |
-| `setAutoPauseEnabled` *(política de auto-pausa)* | `ReserveAttestation` | Não | Não | Não | **Sim** | Não |
-| `attestReserve` / `publishAttestation` *(requer `ATTESTER_ROLE`)* | `ReserveAttestation` | Não | Não | Não | Não *(ATTESTER)* | Não |
-| `checkAndEnforceReserve` *(watchdog)* | `ReserveAttestation` | Sim | Sim | Sim | Sim | **Sim (permissionless)** |
-| `simulateTransfer` / `canTransfer` | `ComplianceEngine` | Sim | Sim | Sim | Sim | **Sim (`view`)** |
-| `auditTransferAttempt` | `ComplianceEngine` | Sim | Sim | Sim | Sim | **Sim (opt-in)** |
+| Função / Ação | Contrato | `DEFAULT_ADMIN` (2-step) | `COMPLIANCE` | `ISSUER` | `GOVERNANCE` (`ProtocolTimelock`) | `PAUSER_ROLE` | Público |
+|---|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `grantRole` / `revokeRole` / `beginDefaultAdminTransfer` | Todos | **Sim** | Não | Não | Não | Não | Não |
+| `setIdentity` / `renewKyc` / `setLockup` / `revokeIdentity` | `IdentityRegistry` | Não | **Sim** | Não | Não | Não | Não |
+| `setJurisdictionAllowed` | `IdentityRegistry` | Não | **Sim** | Não | Não | Não | Não |
+| `setMaxConcentrationBps` / `setEnforceConcentrationOnMint` | `ComplianceEngine` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `setSystemExempt` *(destinatários de sistema: `SecondaryMarket` e `feeCollector`)* | `ComplianceEngine` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `setEscrowContract` *(escrow autorizado como remetente: exclusivamente `SecondaryMarket`)* | `ComplianceEngine` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `setComplianceEngine` (upgrade versionado) | `RegulatedToken` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `setReserveAttestation` | `RegulatedToken` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `pause` *(pausa emergencial imediata)* | `RegulatedToken` | Não | Não | Não | Sim | **Sim (Imediato)** | Não |
+| `unpause` *(retomada controlada)* | `RegulatedToken` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `mint` / `burn` | `RegulatedToken` | Não | Não | **Sim** | Não | Não | Não |
+| `setFeeConfig` / `setPairAllowed` | `SecondaryMarket` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `setAutoPauseEnabled` *(política de auto-pausa)* | `ReserveAttestation` | Não | Não | Não | **Sim (Timelock)** | Não | Não |
+| `attestReserve` / `publishAttestation` *(requer `ATTESTER_ROLE`)* | `ReserveAttestation` | Não | Não | Não | Não *(ATTESTER)* | Não | Não |
+| `checkAndEnforceReserve` *(watchdog)* | `ReserveAttestation` | Sim | Sim | Sim | Sim | Sim | **Sim (permissionless)** |
+| `simulateTransfer` / `canTransfer` | `ComplianceEngine` | Sim | Sim | Sim | Sim | Sim | **Sim (`view`)** |
+| `auditTransferAttempt` | `ComplianceEngine` | Sim | Sim | Sim | Sim | Sim | **Sim (opt-in)** |
 
 > [!CAUTION]
 > **Segregação Estrita entre `setSystemExempt` e `setEscrowContract`:**
@@ -182,11 +184,12 @@ flowchart TD
 Conforme previsto na arquitetura do projeto, o módulo concreto **`ReserveAttestation.sol`** foi implementado na Fase 8 e acoplado ao `RegulatedToken` **sem qualquer alteração nos 4 contratos centrais auditados** (consulte [`docs/07-prova-de-lastro-e-pausa-automatica.md`](./07-prova-de-lastro-e-pausa-automatica.md)):
 
 1. **Acoplamento Validado via ERC-165:**
-   - `ReserveAttestation` herda `AccessControl` (com `ERC165`) e declara `supportsInterface(type(IReserveAttestation).interfaceId) == true`.
-   - `GOVERNANCE_ROLE` conecta o módulo via `token.setReserveAttestation(attestationAddress, "Attach Phase 8 ReserveAttestation module")`, emitindo `ReserveAttestationUpdated`.
+   - `ReserveAttestation` herda `AccessControlDefaultAdminRules` (com `ERC165`) e declara `supportsInterface(type(IReserveAttestation).interfaceId) == true`.
+   - `GOVERNANCE_ROLE` (via `ProtocolTimelock`) conecta o módulo via `token.setReserveAttestation(attestationAddress, "Attach ReserveAttestation module")`, emitindo `ReserveAttestationUpdated`.
 2. **Proteção Preventiva no `mint` (Regra 5 — Código `13` / `0x1000`):**
    - Toda tentativa de emissão (`from == address(0)`) consulta `reserveAttestation.isReserveValid(address(this), totalSupply() + amount)`.
    - Se a atestação estiver expirada (`block.timestamp >= validUntil`) ou o lastro for insuficiente (`attestedReserve < totalSupply() + amount`), o `mint` reverte com `ReserveAttestationInvalid`.
-3. **Pausa Automática em Déficit/Expiração + Recuperação Manual (Least Privilege):**
-   - Quando `autoPauseEnabled[token] == true` e `ReserveAttestation` possui `GOVERNANCE_ROLE` no token, publicar déficit ou acionar o watchdog *permissionless* `checkAndEnforceReserve(token)` em déficit/expiração chama `token.pause()` e emite `AutoPauseTriggered`.
-   - Por privilégio mínimo, `ReserveAttestation` **jamais** expõe ou chama `unpause()`. A retomada requer nova atestação válida + `unpause()` manual pela governança humana.
+3. **Pausa Automática em Déficit/Expiração + Mitigação `AUD8-01` + Recuperação via Timelock (Least Privilege):**
+   - `ReserveAttestation` recebe **apenas `PAUSER_ROLE`** (nunca `GOVERNANCE_ROLE`) em `EURt`, `USDt` e `GBPt`. Quando `autoPauseEnabled[token] == true`, publicar déficit ou acionar o watchdog *permissionless* `checkAndEnforceReserve(token)` em déficit/expiração chama `try regToken.pause() { emit AutoPauseTriggered(...); } catch (bytes memory reason) { emit AutoPauseFailed(token, reason, uint64(block.timestamp)); }`.
+   - **Mitigação `AUD8-01` (Sem DoS na atestação):** Caso `PAUSER_ROLE` seja revogada do `ReserveAttestation` durante uma manutenção, `publishAttestation()` **jamais reverte** — a atestação de déficit é gravada normalmente on-chain e o evento `AutoPauseFailed` sinaliza a falha da auto-pausa para a equipe de monitoramento.
+   - **Recuperação via Timelock:** `ReserveAttestation` **jamais** expõe ou chama `unpause()`. A retomada exige nova atestação saudável (`ATTESTER_ROLE`) seguida de `schedule → aguardar delay → execute` de `unpause()` no `ProtocolTimelock`.

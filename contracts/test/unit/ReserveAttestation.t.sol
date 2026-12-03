@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {IAccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/IAccessControlDefaultAdminRules.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
 
@@ -51,27 +52,31 @@ contract ReserveAttestationTest is Test {
         initialJurisdictions[3] = TestWallets.JURISDICTION_US;
         initialJurisdictions[4] = TestWallets.JURISDICTION_GB;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engine = new ComplianceEngine(admin, governance, address(registry), 2000); // 20,00%
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engine = new ComplianceEngine(1 days, admin, governance, address(registry), 2000); // 20,00%
 
         eurt = new RegulatedToken(
             "Euro Tokenizado",
             "EURt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );
         usdt = new RegulatedToken(
             "Dolar Tokenizado",
             "USDt",
+            1 days,
             admin,
             issuer,
             governance,
+            governance,
             address(engine)
         );
-        market = new SecondaryMarket(admin, governance, feeCollector, 50, 50, 50);
-        attestation = new ReserveAttestation(admin, attester, governance);
+        market = new SecondaryMarket(1 days, admin, governance, feeCollector, 50, 50, 50);
+        attestation = new ReserveAttestation(1 days, admin, attester, governance);
 
         // Governança do protocolo e acoplamento do módulo ReserveAttestation via ERC-165
         vm.startPrank(governance);
@@ -86,10 +91,10 @@ contract ReserveAttestationTest is Test {
         attestation.setAutoPauseEnabled(address(usdt), true, "Enable auto-pause for USDt");
         vm.stopPrank();
 
-        // Concede GOVERNANCE_ROLE ao módulo ReserveAttestation (Least Privilege: só chama pause())
+        // Concede PAUSER_ROLE ao módulo ReserveAttestation (Least Privilege: só chama pause())
         vm.startPrank(admin);
-        eurt.grantRole(eurt.GOVERNANCE_ROLE(), address(attestation));
-        usdt.grantRole(usdt.GOVERNANCE_ROLE(), address(attestation));
+        eurt.grantRole(eurt.PAUSER_ROLE(), address(attestation));
+        usdt.grantRole(usdt.PAUSER_ROLE(), address(attestation));
         vm.stopPrank();
 
         // Identidades válidas para W1, W2 e tesouraria
@@ -126,14 +131,19 @@ contract ReserveAttestationTest is Test {
     // -------------------------------------------------------------------------
 
     function test_ConstructorValidatesNonZeroAddresses() public {
-        vm.expectRevert(ReserveAttestation.InvalidAddress.selector);
-        new ReserveAttestation(address(0), attester, governance);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IAccessControlDefaultAdminRules.AccessControlInvalidDefaultAdmin.selector,
+                address(0)
+            )
+        );
+        new ReserveAttestation(1 days, address(0), attester, governance);
 
         vm.expectRevert(ReserveAttestation.InvalidAddress.selector);
-        new ReserveAttestation(admin, address(0), governance);
+        new ReserveAttestation(1 days, admin, address(0), governance);
 
         vm.expectRevert(ReserveAttestation.InvalidAddress.selector);
-        new ReserveAttestation(admin, attester, address(0));
+        new ReserveAttestation(1 days, admin, attester, address(0));
     }
 
     function test_AccessControlAndInputValidations() public {
@@ -461,8 +471,10 @@ contract ReserveAttestationTest is Test {
         RegulatedToken gbpt = new RegulatedToken(
             "Libra Tokenizada",
             "GBPt",
+            1 days,
             admin,
             issuer,
+            governance,
             governance,
             address(engine)
         );
@@ -473,9 +485,9 @@ contract ReserveAttestationTest is Test {
         gbpt.setReserveAttestation(address(attestation), "Attach without prior report");
         attestation.setAutoPauseEnabled(address(gbpt), true, "Enable auto-pause GBPt");
         vm.stopPrank();
-        bytes32 govRole = gbpt.GOVERNANCE_ROLE();
+        bytes32 pauserRole = gbpt.PAUSER_ROLE();
         vm.prank(admin);
-        gbpt.grantRole(govRole, address(attestation));
+        gbpt.grantRole(pauserRole, address(attestation));
 
         vm.expectEmit(true, true, true, true, address(attestation));
         emit ReserveAttestation.AutoPauseTriggered(

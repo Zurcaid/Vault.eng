@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {IIdentityRegistry} from "./interfaces/IIdentityRegistry.sol";
 
 /// @title IdentityRegistry
 /// @notice Registro on-chain estritamente técnico de elegibilidade de carteiras (Zero PII / LGPD).
 /// @dev Armazena apenas endereços EVM e metadados operacionais (status, jurisdição ISO, carência e validade KYC).
+///      Utiliza `AccessControlDefaultAdminRules` (admin em 2 etapas com atraso obrigatório).
 ///      A implementação técnica deste padrão não equivale a certificação ou autorização regulatória.
-contract IdentityRegistry is AccessControl, IIdentityRegistry {
+contract IdentityRegistry is AccessControlDefaultAdminRules, IIdentityRegistry {
     /// @notice Papel operacional para gerenciar registros técnicos de identidade e jurisdições.
     bytes32 public constant COMPLIANCE_ROLE = keccak256("COMPLIANCE_ROLE");
 
@@ -19,20 +20,21 @@ contract IdentityRegistry is AccessControl, IIdentityRegistry {
     /// @dev Política de códigos ISO 3166-1 numéricos habilitados (código 0 é permanentemente proibido).
     mapping(uint16 => bool) private _allowedJurisdictions;
 
-    /// @notice Inicializa papéis RBAC e a lista inicial de jurisdições permitidas.
-    /// @param admin Endereço titular de `DEFAULT_ADMIN_ROLE`.
+    /// @notice Inicializa papéis RBAC (admin em 2 etapas) e a lista inicial de jurisdições permitidas.
+    /// @param initialAdminDelay Atraso em segundos exigido para transferência de `DEFAULT_ADMIN_ROLE`.
+    /// @param admin Endereço titular inicial de `DEFAULT_ADMIN_ROLE`.
     /// @param complianceOfficer Endereço titular de `COMPLIANCE_ROLE`.
     /// @param initialAllowedJurisdictions Lista de códigos ISO 3166-1 numéricos habilitados no deploy.
     constructor(
+        uint48 initialAdminDelay,
         address admin,
         address complianceOfficer,
         uint16[] memory initialAllowedJurisdictions
-    ) {
-        if (admin == address(0) || complianceOfficer == address(0)) {
+    ) AccessControlDefaultAdminRules(initialAdminDelay, admin) {
+        if (complianceOfficer == address(0)) {
             revert InvalidWalletAddress();
         }
 
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(COMPLIANCE_ROLE, complianceOfficer);
 
         uint64 nowTs = SafeCast.toUint64(block.timestamp);

@@ -37,26 +37,28 @@ contract ReserveAttestationFuzzTest is Test {
         initialJurisdictions[0] = TestWallets.JURISDICTION_BR;
         initialJurisdictions[1] = TestWallets.JURISDICTION_PT;
 
-        registry = new IdentityRegistry(admin, compliance, initialJurisdictions);
-        engine = new ComplianceEngine(admin, governance, address(registry), 2000);
+        registry = new IdentityRegistry(1 days, admin, compliance, initialJurisdictions);
+        engine = new ComplianceEngine(1 days, admin, governance, address(registry), 2000);
         token = new RegulatedToken(
             "Euro Tokenizado",
             "EURt",
+            1 days,
             admin,
             issuer,
             governance,
+            governance,
             address(engine)
         );
-        attestation = new ReserveAttestation(admin, attester, governance);
+        attestation = new ReserveAttestation(1 days, admin, attester, governance);
 
         vm.startPrank(governance);
         token.setReserveAttestation(address(attestation), "Attach fuzz ReserveAttestation");
         attestation.setAutoPauseEnabled(address(token), true, "Enable fuzz auto-pause");
         vm.stopPrank();
 
-        bytes32 govRole = token.GOVERNANCE_ROLE();
+        bytes32 pauserRole = token.PAUSER_ROLE();
         vm.prank(admin);
-        token.grantRole(govRole, address(attestation));
+        token.grantRole(pauserRole, address(attestation));
 
         // KYC de longo prazo para isolar a avaliação da Regra 5 durante o fuzzing
         vm.prank(compliance);

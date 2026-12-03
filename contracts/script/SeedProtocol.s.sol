@@ -10,20 +10,21 @@ import {ProtocolScriptBase} from "./ProtocolScriptBase.sol";
 import {TestWallets} from "./TestWallets.sol";
 
 /// @title SeedProtocol
-/// @notice Provisiona o cenário oficial das 9 carteiras sintéticas (`W1..W9`) de `docs/01-regras-e-compliance.md`
-///         respeitando 100% das regras de compliance on-chain, sem qualquer backdoor no `IdentityRegistry`.
-/// @dev Executa em 4 etapas ordenadas:
-///      - Etapa A: Cadastro temporariamente elegível (incluindo `deployer` como tesouraria e `W5`/`W9` com expiração natural +60s).
-///      - Etapa B: Emissão inicial (`mint`) com `enforceConcentrationOnMint == false`, fechando exatamente 10.000 unidades de cada ativo.
-///      - Etapa C: Aplicação dos estados restritos finais (`W4` revogada, `W6` em carência 12d4h, `W7` jurisdição 999, `W9` multi-falha).
-///      - Etapa D: Abastecimento opcional de ETH de gás em testnet para `W1`, `W2`, `W5` e `W6` via `FUND_DEMO_WALLETS_ETH`.
+/// @notice Provisiona o cenário oficial das 9 carteiras sintéticas (`W1..W9`) executando cada etapa
+///         com sua conta operacional segregada real:
+///         - Etapa 0: Financiamento econômico de gás (apenas contas < 0.0003 ETH completadas até 0.0005 ETH);
+///         - Etapa A: `COMPLIANCE_ROLE` (#10) cadastra identidades elegíveis;
+///         - Etapa A.5: `ATTESTER_ROLE` (#13) publica lastro inicial 1:1 de 10.000 por ativo;
+///         - Etapa B: `ISSUER_ROLE` (#11) cunha 10.000 EURt, USDt e GBPt;
+///         - Etapa C: `COMPLIANCE_ROLE` (#10) aplica estados restritos finais (`W4`, `W5`, `W6`, `W7`, `W9`).
 contract SeedProtocol is ProtocolScriptBase {
-    uint256 internal constant SCALE = TestWallets.TOKEN_SCALE; // 1_000_000 (6 casas decimais)
-
-    // Supply alvo exato: 10.000,000000 por ativo (garante fronteira exata de 20% = 2.000 EURt para W8)
+    uint256 internal constant SCALE = TestWallets.TOKEN_SCALE;
     uint256 internal constant TARGET_SUPPLY = 10_000 * SCALE;
 
-    // Alocações EURt (soma = 10.000 EURt)
+    // Adendo de orçamento de gás (Base Sepolia): completa apenas contas < 0.0003 ETH até 0.0005 ETH
+    uint256 internal constant GAS_MIN_THRESHOLD = 0.0003 ether;
+    uint256 internal constant GAS_TOPUP_TARGET = 0.0005 ether;
+
     uint256 internal constant W1_EURT = 500 * SCALE;
     uint256 internal constant W2_EURT = 100 * SCALE;
     uint256 internal constant W4_EURT = 100 * SCALE;
@@ -34,7 +35,6 @@ contract SeedProtocol is ProtocolScriptBase {
     uint256 internal constant W9_EURT = 50 * SCALE;
     uint256 internal constant TREASURY_EURT = 7_170 * SCALE;
 
-    // Alocações USDt (soma = 10.000 USDt)
     uint256 internal constant W1_USDT = 1_000 * SCALE;
     uint256 internal constant W2_USDT = 2_000 * SCALE;
     uint256 internal constant W4_USDT = 500 * SCALE;
@@ -44,7 +44,6 @@ contract SeedProtocol is ProtocolScriptBase {
     uint256 internal constant W8_USDT = 1_000 * SCALE;
     uint256 internal constant TREASURY_USDT = 4_000 * SCALE;
 
-    // Alocações GBPt (soma = 10.000 GBPt)
     uint256 internal constant W1_GBPT = 500 * SCALE;
     uint256 internal constant W2_GBPT = 500 * SCALE;
     uint256 internal constant TREASURY_GBPT = 9_000 * SCALE;
@@ -58,36 +57,61 @@ contract SeedProtocol is ProtocolScriptBase {
         uint64 w9Lockup;
     }
 
+    struct RoleKeys {
+        uint256 deployerPk;
+        uint256 compliancePk;
+        uint256 issuerPk;
+        uint256 attesterPk;
+    }
+
     function run() external {
         DeploymentAddresses memory d = _loadDeployment();
-        uint256 deployerPk = _resolveDeployerPrivateKey();
-        address deployer = vm.addr(deployerPk);
-        require(deployer == d.deployer, "SeedProtocol: signer does not match deployment deployer");
-
         DemoWallets memory w = _resolveDemoWallets();
-
-        IdentityRegistry registry = IdentityRegistry(d.identityRegistry);
-        RegulatedToken eurt = RegulatedToken(d.eurt);
-        RegulatedToken usdt = RegulatedToken(d.usdt);
-        RegulatedToken gbpt = RegulatedToken(d.gbpt);
-        ReserveAttestation reserveAttestation = ReserveAttestation(d.reserveAttestation);
+        RoleKeys memory keys = _loadAndVerifyKeys(d);
 
         require(
             !ComplianceEngine(d.complianceEngine).enforceConcentrationOnMint(),
             "SeedProtocol: enforceConcentrationOnMint must be false"
         );
         require(
-            eurt.totalSupply() == 0 && usdt.totalSupply() == 0 && gbpt.totalSupply() == 0,
+            RegulatedToken(d.eurt).totalSupply() == 0 &&
+                RegulatedToken(d.usdt).totalSupply() == 0 &&
+                RegulatedToken(d.gbpt).totalSupply() == 0,
             "SeedProtocol: protocol tokens already minted"
         );
 
-        // Usa max(block.timestamp, relógio real via vm.unixTime()/1000) para impedir
-        // expiração prematura quando o último bloco do nó está defasado (Anvil ocioso ou RPC atrasado)
+        SeedTimestamps memory ts = _buildTimestamps();
+
+        uint256 totalFundedWei = _fundOperationalAndDemoAccounts(keys.deployerPk, d.roles, w);
+        _stepA_RegisterIdentities(keys.compliancePk, d.identityRegistry, d.deployer, w, ts);
+        _stepA5_PublishReserves(keys.attesterPk, d, ts);
+        _stepB_MintTokens(keys.issuerPk, d, w);
+        _stepC_ApplyRestrictions(keys.compliancePk, d.identityRegistry, w, ts);
+
+        _assertSeeded(d, w);
+        _writeWalletsJson(d, w, ts);
+        _logSummary(d, w, ts.shortTtl, totalFundedWei);
+    }
+
+    function _loadAndVerifyKeys(DeploymentAddresses memory d) private view returns (RoleKeys memory keys) {
+        keys = RoleKeys({
+            deployerPk: _resolveDeployerPrivateKey(),
+            compliancePk: _resolveDerivedKey(COMPLIANCE_DERIVATION_INDEX),
+            issuerPk: _resolveDerivedKey(ISSUER_DERIVATION_INDEX),
+            attesterPk: _resolveDerivedKey(ATTESTER_DERIVATION_INDEX)
+        });
+        require(vm.addr(keys.deployerPk) == d.deployer, "SeedProtocol: signer does not match deployment deployer");
+        require(vm.addr(keys.compliancePk) == d.roles.compliance, "SeedProtocol: compliance key mismatch");
+        require(vm.addr(keys.issuerPk) == d.roles.issuer, "SeedProtocol: issuer key mismatch");
+        require(vm.addr(keys.attesterPk) == d.roles.attester, "SeedProtocol: attester key mismatch");
+    }
+
+    function _buildTimestamps() private view returns (SeedTimestamps memory ts) {
         uint64 wallClockTs = uint64(vm.unixTime() / 1000);
         uint64 blockTs = uint64(block.timestamp);
         uint64 baseTs = wallClockTs > blockTs ? wallClockTs : blockTs;
         uint64 shortTtl = _resolveShortKycTtlSeconds();
-        SeedTimestamps memory ts = SeedTimestamps({
+        ts = SeedTimestamps({
             oneYearExpiry: baseTs + 365 days,
             reserveValidUntil: baseTs + 30 days,
             shortTtl: shortTtl,
@@ -95,56 +119,52 @@ contract SeedProtocol is ProtocolScriptBase {
             w6Lockup: baseTs + 12 days + 4 hours,
             w9Lockup: baseTs + 10 days
         });
+    }
 
-        uint256 fundWei = _resolveFundDemoWalletsWei();
-
-        vm.startBroadcast(deployerPk);
-
-        // ---------------------------------------------------------------------
-        // Etapa A — Cadastro temporariamente elegível para emissão inicial
-        //           (W3 permanece deliberadamente NONE; W5 e W9 iniciam com
-        //            oneYearExpiry para tornar toda a Etapa B 100% imune a
-        //            latência de RPC/bloco — AUD6-01)
-        // ---------------------------------------------------------------------
+    function _stepA_RegisterIdentities(
+        uint256 compliancePk,
+        address registryAddr,
+        address deployer,
+        DemoWallets memory w,
+        SeedTimestamps memory ts
+    ) private {
+        IdentityRegistry registry = IdentityRegistry(registryAddr);
+        vm.startBroadcast(compliancePk);
         registry.setIdentity(deployer, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w1, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w2, TestWallets.JURISDICTION_PT, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w4, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w5, TestWallets.JURISDICTION_DE, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w6, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
-        // W7 e W9 iniciam temporariamente com BR (76) para permitir mint; recebem 999 na Etapa C
         registry.setIdentity(w.w7, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w8, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w9, TestWallets.JURISDICTION_BR, 0, ts.oneYearExpiry);
+        vm.stopBroadcast();
+    }
 
-        // ---------------------------------------------------------------------
-        // Etapa A.5 — Atestação Inicial de Lastro 1:1 (Fase 8 — ANTES da Etapa B)
-        //             Comprova que toda a emissão inicial de 10.000 EURt/USDt/GBPt
-        //             obedece estritamente à Regra 5 (cobertura exata de 100,00%).
-        // ---------------------------------------------------------------------
-        reserveAttestation.publishAttestation(
-            address(eurt),
-            TARGET_SUPPLY,
-            ts.reserveValidUntil,
-            keccak256("INITIAL_RESERVE_ATTESTATION_V1_EURT")
-        );
-        reserveAttestation.publishAttestation(
-            address(usdt),
-            TARGET_SUPPLY,
-            ts.reserveValidUntil,
-            keccak256("INITIAL_RESERVE_ATTESTATION_V1_USDT")
-        );
-        reserveAttestation.publishAttestation(
-            address(gbpt),
-            TARGET_SUPPLY,
-            ts.reserveValidUntil,
-            keccak256("INITIAL_RESERVE_ATTESTATION_V1_GBPT")
-        );
+    function _stepA5_PublishReserves(
+        uint256 attesterPk,
+        DeploymentAddresses memory d,
+        SeedTimestamps memory ts
+    ) private {
+        ReserveAttestation att = ReserveAttestation(d.reserveAttestation);
+        vm.startBroadcast(attesterPk);
+        att.publishAttestation(d.eurt, TARGET_SUPPLY, ts.reserveValidUntil, keccak256("INITIAL_RESERVE_ATTESTATION_V2_EURT"));
+        att.publishAttestation(d.usdt, TARGET_SUPPLY, ts.reserveValidUntil, keccak256("INITIAL_RESERVE_ATTESTATION_V2_USDT"));
+        att.publishAttestation(d.gbpt, TARGET_SUPPLY, ts.reserveValidUntil, keccak256("INITIAL_RESERVE_ATTESTATION_V2_GBPT"));
+        vm.stopBroadcast();
+    }
 
-        // ---------------------------------------------------------------------
-        // Etapa B — Emissão inicial (`mint`) com enforceConcentrationOnMint == false
-        // ---------------------------------------------------------------------
-        // EURt (Total exato: 10.000,000000 EURt)
+    function _stepB_MintTokens(
+        uint256 issuerPk,
+        DeploymentAddresses memory d,
+        DemoWallets memory w
+    ) private {
+        RegulatedToken eurt = RegulatedToken(d.eurt);
+        RegulatedToken usdt = RegulatedToken(d.usdt);
+        RegulatedToken gbpt = RegulatedToken(d.gbpt);
+
+        vm.startBroadcast(issuerPk);
         eurt.mint(w.w1, W1_EURT);
         eurt.mint(w.w2, W2_EURT);
         eurt.mint(w.w4, W4_EURT);
@@ -153,9 +173,8 @@ contract SeedProtocol is ProtocolScriptBase {
         eurt.mint(w.w7, W7_EURT);
         eurt.mint(w.w8, W8_EURT);
         eurt.mint(w.w9, W9_EURT);
-        eurt.mint(deployer, TREASURY_EURT);
+        eurt.mint(d.deployer, TREASURY_EURT);
 
-        // USDt (Total exato: 10.000,000000 USDt)
         usdt.mint(w.w1, W1_USDT);
         usdt.mint(w.w2, W2_USDT);
         usdt.mint(w.w4, W4_USDT);
@@ -163,68 +182,89 @@ contract SeedProtocol is ProtocolScriptBase {
         usdt.mint(w.w6, W6_USDT);
         usdt.mint(w.w7, W7_USDT);
         usdt.mint(w.w8, W8_USDT);
-        usdt.mint(deployer, TREASURY_USDT);
+        usdt.mint(d.deployer, TREASURY_USDT);
 
-        // GBPt (Total exato: 10.000,000000 GBPt)
         gbpt.mint(w.w1, W1_GBPT);
         gbpt.mint(w.w2, W2_GBPT);
-        gbpt.mint(deployer, TREASURY_GBPT);
+        gbpt.mint(d.deployer, TREASURY_GBPT);
+        vm.stopBroadcast();
+    }
 
-        // ---------------------------------------------------------------------
-        // Etapa C — Aplicação dos estados restritos finais
-        //           (W5 e W9 recebem expiração natural curta somente ao final)
-        // ---------------------------------------------------------------------
+    function _stepC_ApplyRestrictions(
+        uint256 compliancePk,
+        address registryAddr,
+        DemoWallets memory w,
+        SeedTimestamps memory ts
+    ) private {
+        IdentityRegistry registry = IdentityRegistry(registryAddr);
+        vm.startBroadcast(compliancePk);
         registry.revokeIdentity(w.w4, "DEMO_REVOKED_WALLET");
         registry.setLockup(w.w6, ts.w6Lockup);
         registry.setIdentity(w.w7, TestWallets.JURISDICTION_RESTRICTED, 0, ts.oneYearExpiry);
         registry.setIdentity(w.w5, TestWallets.JURISDICTION_DE, 0, ts.shortExpiry);
         registry.setIdentity(w.w9, TestWallets.JURISDICTION_RESTRICTED, ts.w9Lockup, ts.shortExpiry);
-
-        // ---------------------------------------------------------------------
-        // Etapa D — Abastecimento mínimo de gás (ETH) em testnet para W1, W2, W5 e W6
-        // ---------------------------------------------------------------------
-        if (fundWei > 0) {
-            _topUpGasIfNeeded(w.w1, fundWei);
-            _topUpGasIfNeeded(w.w2, fundWei);
-            _topUpGasIfNeeded(w.w5, fundWei);
-            _topUpGasIfNeeded(w.w6, fundWei);
-        }
-
         vm.stopBroadcast();
-
-        // Conferência pós-seed
-        require(eurt.totalSupply() == TARGET_SUPPLY, "SeedProtocol: EURt totalSupply mismatch");
-        require(usdt.totalSupply() == TARGET_SUPPLY, "SeedProtocol: USDt totalSupply mismatch");
-        require(gbpt.totalSupply() == TARGET_SUPPLY, "SeedProtocol: GBPt totalSupply mismatch");
-        require(eurt.balanceOf(w.w8) == W8_EURT, "SeedProtocol: W8 EURt balance mismatch");
-        require(
-            reserveAttestation.isReserveValid(address(eurt), TARGET_SUPPLY),
-            "SeedProtocol: EURt 1:1 reserve invalid"
-        );
-        require(
-            !reserveAttestation.isReserveValid(address(eurt), TARGET_SUPPLY + 1),
-            "SeedProtocol: EURt reserve cap not tight at 100%"
-        );
-        require(
-            reserveAttestation.isReserveValid(address(usdt), TARGET_SUPPLY),
-            "SeedProtocol: USDt 1:1 reserve invalid"
-        );
-        require(
-            reserveAttestation.isReserveValid(address(gbpt), TARGET_SUPPLY),
-            "SeedProtocol: GBPt 1:1 reserve invalid"
-        );
-
-        _writeWalletsJson(d, w, ts);
-        _logSummary(d, w, ts.shortTtl, fundWei);
     }
 
-    function _topUpGasIfNeeded(address target, uint256 desiredWei) private {
-        if (target.balance >= desiredWei) {
-            return;
+    function _assertSeeded(DeploymentAddresses memory d, DemoWallets memory w) private view {
+        ReserveAttestation att = ReserveAttestation(d.reserveAttestation);
+        require(RegulatedToken(d.eurt).totalSupply() == TARGET_SUPPLY, "SeedProtocol: EURt totalSupply mismatch");
+        require(RegulatedToken(d.usdt).totalSupply() == TARGET_SUPPLY, "SeedProtocol: USDt totalSupply mismatch");
+        require(RegulatedToken(d.gbpt).totalSupply() == TARGET_SUPPLY, "SeedProtocol: GBPt totalSupply mismatch");
+        require(RegulatedToken(d.eurt).balanceOf(w.w8) == W8_EURT, "SeedProtocol: W8 EURt balance mismatch");
+        require(att.isReserveValid(d.eurt, TARGET_SUPPLY), "SeedProtocol: EURt reserve invalid");
+        require(!att.isReserveValid(d.eurt, TARGET_SUPPLY + 1), "SeedProtocol: EURt cap not tight");
+        require(att.isReserveValid(d.usdt, TARGET_SUPPLY), "SeedProtocol: USDt reserve invalid");
+        require(att.isReserveValid(d.gbpt, TARGET_SUPPLY), "SeedProtocol: GBPt reserve invalid");
+    }
+
+    function _fundOperationalAndDemoAccounts(
+        uint256 deployerPk,
+        ProtocolRoles memory roles,
+        DemoWallets memory w
+    ) private returns (uint256 totalFunded) {
+        if (block.chainid == ANVIL_CHAIN_ID) {
+            return 0;
         }
-        uint256 delta = desiredWei - target.balance;
-        (bool ok, ) = payable(target).call{value: delta}("");
-        require(ok, "SeedProtocol: ETH funding transfer failed");
+
+        address[13] memory targets = [
+            roles.compliance,
+            roles.issuer,
+            roles.governance,
+            roles.attester,
+            w.w1,
+            w.w2,
+            w.w3,
+            w.w4,
+            w.w5,
+            w.w6,
+            w.w7,
+            w.w8,
+            w.w9
+        ];
+
+        bool anyNeedsFunding = false;
+        for (uint256 i = 0; i < targets.length; ++i) {
+            if (targets[i].balance < GAS_MIN_THRESHOLD) {
+                anyNeedsFunding = true;
+                break;
+            }
+        }
+        if (!anyNeedsFunding) {
+            return 0;
+        }
+
+        vm.startBroadcast(deployerPk);
+        for (uint256 i = 0; i < targets.length; ++i) {
+            address target = targets[i];
+            if (target.balance < GAS_MIN_THRESHOLD) {
+                uint256 delta = GAS_TOPUP_TARGET - target.balance;
+                (bool ok, ) = payable(target).call{value: delta}("");
+                require(ok, "SeedProtocol: ETH funding transfer failed");
+                totalFunded += delta;
+            }
+        }
+        vm.stopBroadcast();
     }
 
     function _writeWalletsJson(
@@ -232,7 +272,6 @@ contract SeedProtocol is ProtocolScriptBase {
         DemoWallets memory w,
         SeedTimestamps memory ts
     ) private {
-        // Apenas endereços públicos e timestamps operacionais — ZERO chaves privadas, ZERO PII!
         string memory walletsKey = "wallets";
         vm.serializeAddress(walletsKey, "W1", w.w1);
         vm.serializeAddress(walletsKey, "W2", w.w2);
@@ -269,21 +308,18 @@ contract SeedProtocol is ProtocolScriptBase {
         DeploymentAddresses memory d,
         DemoWallets memory w,
         uint64 shortTtl,
-        uint256 fundWei
+        uint256 totalFundedWei
     ) private view {
-        console2.log("=== SeedProtocol Concluido ===");
+        console2.log("=== SeedProtocol Concluido (Assinado por Papeis Segregados) ===");
         console2.log("Chain ID:         ", block.chainid);
         console2.log("Deployer/Treasury:", d.deployer);
-        console2.log("FeeCollector:     ", d.feeCollector);
-        console2.log("W1 (Aprovada):    ", w.w1);
-        console2.log("W2 (Aprovada):    ", w.w2);
-        console2.log("W3 (NONE):        ", w.w3);
-        console2.log("W4 (REVOKED):     ", w.w4);
-        console2.log("W5 (Exp TTL s):   ", w.w5, shortTtl);
-        console2.log("W6 (Lockup 12d4h):", w.w6);
-        console2.log("W7 (Jurisd 999):  ", w.w7);
-        console2.log("W8 (1680 EURt):   ", w.w8);
-        console2.log("W9 (Multi-falha): ", w.w9);
-        console2.log("Gas Fund (wei):   ", fundWei);
+        console2.log("Compliance (#10): ", d.roles.compliance);
+        console2.log("Issuer (#11):     ", d.roles.issuer);
+        console2.log("Attester (#13):   ", d.roles.attester);
+        console2.log("FeeCollector(#14):", d.feeCollector);
+        console2.log("W1..W9 OK | Short KYC TTL (s):", shortTtl);
+        console2.log("W1:", w.w1);
+        console2.log("W8:", w.w8);
+        console2.log("Total Gas Funded (wei):", totalFundedWei);
     }
 }
