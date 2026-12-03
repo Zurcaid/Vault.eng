@@ -65,10 +65,10 @@ const MARKET_PAIRS: readonly {
   base: RegulatedTokenSymbol;
   quote: RegulatedTokenSymbol;
 }[] = [
-  { id: "EURt/USDt", base: "EURt", quote: "USDt" },
-  { id: "GBPt/USDt", base: "GBPt", quote: "USDt" },
-  { id: "EURt/GBPt", base: "EURt", quote: "GBPt" },
-];
+    { id: "EURt/USDt", base: "EURt", quote: "USDt" },
+    { id: "GBPt/USDt", base: "GBPt", quote: "USDt" },
+    { id: "EURt/GBPt", base: "EURt", quote: "GBPt" },
+  ];
 
 export function GovernanceConfigPanel({
   chainId,
@@ -133,13 +133,13 @@ export function GovernanceConfigPanel({
     ],
     enabled: Boolean(
       isDeployed &&
-        publicClient &&
-        contracts.complianceEngine &&
-        contracts.secondaryMarket &&
-        contracts.identityRegistry &&
-        contracts.eurt &&
-        contracts.usdt &&
-        contracts.gbpt,
+      publicClient &&
+      contracts.complianceEngine &&
+      contracts.secondaryMarket &&
+      contracts.identityRegistry &&
+      contracts.eurt &&
+      contracts.usdt &&
+      contracts.gbpt,
     ),
     refetchInterval: 15_000,
     queryFn: async () => {
@@ -221,42 +221,42 @@ export function GovernanceConfigPanel({
         }),
         contracts.protocolTimelock
           ? publicClient.readContract({
-              address: contracts.protocolTimelock,
-              abi: ProtocolTimelockAbi,
-              functionName: "getMinDelay",
-            })
+            address: contracts.protocolTimelock,
+            abi: ProtocolTimelockAbi,
+            functionName: "getMinDelay",
+          })
           : Promise.resolve(0n),
         parsedIsoCode !== null
           ? publicClient.readContract({
-              address: contracts.identityRegistry,
-              abi: IdentityRegistryAbi,
-              functionName: "isJurisdictionAllowed",
-              args: [parsedIsoCode],
-            })
+            address: contracts.identityRegistry,
+            abi: IdentityRegistryAbi,
+            functionName: "isJurisdictionAllowed",
+            args: [parsedIsoCode],
+          })
           : Promise.resolve(false),
         contracts.reserveAttestation
           ? publicClient.readContract({
-              address: contracts.reserveAttestation,
-              abi: ReserveAttestationAbi,
-              functionName: "autoPauseEnabled",
-              args: [contracts.eurt],
-            })
+            address: contracts.reserveAttestation,
+            abi: ReserveAttestationAbi,
+            functionName: "autoPauseEnabled",
+            args: [contracts.eurt],
+          })
           : Promise.resolve(false),
         contracts.reserveAttestation
           ? publicClient.readContract({
-              address: contracts.reserveAttestation,
-              abi: ReserveAttestationAbi,
-              functionName: "autoPauseEnabled",
-              args: [contracts.usdt],
-            })
+            address: contracts.reserveAttestation,
+            abi: ReserveAttestationAbi,
+            functionName: "autoPauseEnabled",
+            args: [contracts.usdt],
+          })
           : Promise.resolve(false),
         contracts.reserveAttestation
           ? publicClient.readContract({
-              address: contracts.reserveAttestation,
-              abi: ReserveAttestationAbi,
-              functionName: "autoPauseEnabled",
-              args: [contracts.gbpt],
-            })
+            address: contracts.reserveAttestation,
+            abi: ReserveAttestationAbi,
+            functionName: "autoPauseEnabled",
+            args: [contracts.gbpt],
+          })
           : Promise.resolve(false),
       ]);
 
@@ -702,7 +702,7 @@ export function GovernanceConfigPanel({
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-ink">
-              Configuração de Regras pelo Gestor (Sem Programar)
+              Configuração de Regras pelo Gestor
             </h2>
             <span className="inline-flex items-center rounded-full bg-gold-soft px-3 py-0.5 text-xs font-semibold text-gold border border-gold-border">
               {advancedData
@@ -797,9 +797,8 @@ export function GovernanceConfigPanel({
                     type="button"
                     disabled={!canWrite || !ready || busyKey !== null}
                     onClick={() => executeTimelockOp(op)}
-                    className={`min-h-[38px] rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold disabled:opacity-45 cursor-pointer ${
-                      ready ? "vault-btn-success" : "vault-btn-secondary"
-                    }`}
+                    className={`min-h-[38px] rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold disabled:opacity-45 cursor-pointer ${ready ? "vault-btn-success" : "vault-btn-secondary"
+                      }`}
                   >
                     {busyKey === `exec-${op.operationId}`
                       ? "Executando…"
@@ -843,11 +842,10 @@ export function GovernanceConfigPanel({
                       {t.symbol}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border ${
-                        isPaused
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border ${isPaused
                           ? "bg-danger-soft text-danger-text border-danger-border"
                           : "bg-success-soft text-success-text border-success-border"
-                      }`}
+                        }`}
                     >
                       {isPaused ? "PAUSADO" : "ATIVO"}
                     </span>
@@ -1157,11 +1155,10 @@ export function GovernanceConfigPanel({
                         summary: `Par ${pair.id} → ${nextAllowed ? "Habilitado" : "Bloqueado"}`,
                       });
                     }}
-                    className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold border disabled:opacity-45 cursor-pointer ${
-                      allowed
+                    className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold border disabled:opacity-45 cursor-pointer ${allowed
                         ? "bg-success-soft text-success-text border-success-border"
                         : "bg-elevated text-ink-secondary border-subtle"
-                    }`}
+                      }`}
                   >
                     {pair.id}: {allowed ? "Ativo" : "Inativo"}
                   </button>
@@ -1202,11 +1199,10 @@ export function GovernanceConfigPanel({
                       {t.symbol}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border ${
-                        enabled
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border ${enabled
                           ? "bg-success-soft text-success-text border-success-border"
                           : "bg-warning-soft text-warning-text border-warning-border"
-                      }`}
+                        }`}
                     >
                       {enabled ? "Auto-pausa ATIVA" : "Auto-pausa DESLIGADA"}
                     </span>
@@ -1280,11 +1276,10 @@ export function GovernanceConfigPanel({
                 key={preset.code}
                 type="button"
                 onClick={() => setIsoCodeInput(String(preset.code))}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold border cursor-pointer ${
-                  parsedIsoCode === preset.code
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold border cursor-pointer ${parsedIsoCode === preset.code
                     ? "bg-gold-soft text-gold border-gold-border"
                     : "bg-elevated text-ink-secondary border-subtle hover:text-ink"
-                }`}
+                  }`}
               >
                 {preset.label}
               </button>
