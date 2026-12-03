@@ -30,6 +30,7 @@ import {
   SlidersIcon,
   formatExecutionSummary,
 } from "./ExecutionDrawer";
+import { useAdvancedData } from "./PreferencesProvider";
 import { useTheme } from "./ThemeProvider";
 import { AuditAndProofsTab } from "./tabs/AuditAndProofsTab";
 import { ComplianceSimulatorTab } from "./tabs/ComplianceSimulatorTab";
@@ -46,22 +47,22 @@ const DAPP_TABS: readonly {
   {
     id: "transfer",
     label: "Transferência Direta",
-    subtitle: "Pré-voo multi-falha em tempo real & Teste de Burla on-chain",
+    subtitle: "Validação de compliance em tempo real e simulação de bloqueio na rede",
   },
   {
     id: "market",
     label: "Mercado Secundário",
-    subtitle: "Corredor Ganha-Ganha, livro de ofertas & liquidação atômica DvP",
+    subtitle: "Corredor Ganha-Ganha, livro de ofertas e liquidação atômica DvP",
   },
   {
     id: "simulator",
     label: "Simulador de Compliance",
-    subtitle: "Identidades técnicas W1..W9 (Zero PII) & governança emergencial",
+    subtitle: "Carteiras sintéticas W1..W9 (Zero PII) e governança emergencial",
   },
   {
     id: "audit",
     label: "Auditoria, Provas & Lastro",
-    subtitle: "Prova de reservas, evidências criptográficas & trilha de eventos",
+    subtitle: "Prova de reservas, evidências verificáveis e trilha de eventos",
   },
 ] as const;
 
@@ -141,12 +142,14 @@ function MenuIcon({ open, className }: { open: boolean; className?: string }) {
 export function ProtocolShell() {
   const hasMounted = useHasMounted();
   const { theme, mounted: themeMounted, toggleTheme } = useTheme();
+  const { advancedData } = useAdvancedData();
   const [selectedChainId, setSelectedChainId] = useState<SupportedChainId>(
     () => getDefaultChainId(),
   );
   const [activeTab, setActiveTab] = useState<TabId>("transfer");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPinned, setSettingsPinned] = useState(false);
   const [executionMode, setExecutionMode] = useState<ExecutionMode>("readonly");
   const [userPickedMode, setUserPickedMode] = useState(false);
   const [walletConnectAttempted, setWalletConnectAttempted] = useState(false);
@@ -190,7 +193,7 @@ export function ProtocolShell() {
     [sandboxStatusQuery.data, selectedChainId],
   );
 
-  // Padrão obrigatório: inicializa em Modo Sandbox sempre que enabled: true na rede ativa;
+  // Inicializa em Modo Sandbox sempre que enabled: true na rede ativa;
   // cai em Somente Leitura apenas se o Sandbox estiver desligado no servidor.
   useEffect(() => {
     if (!hasMounted || userPickedMode) return;
@@ -301,7 +304,10 @@ export function ProtocolShell() {
 
   const handleToggleSettings = () => {
     setMobileMenuOpen(false);
-    setSettingsOpen((prev) => !prev);
+    setSettingsOpen((prev) => {
+      if (prev) setSettingsPinned(false);
+      return !prev;
+    });
   };
 
   const handleToggleMobileMenu = () => {
@@ -340,7 +346,11 @@ export function ProtocolShell() {
   const isDark = themeMounted ? theme === "dark" : true;
 
   return (
-    <div className="min-h-screen flex flex-col text-ink relative">
+    <div
+      className={`min-h-screen flex flex-col text-ink relative transition-[padding-right] duration-250 ease-out ${
+        settingsOpen ? "lg:pr-80" : "lg:pr-0"
+      }`}
+    >
       {/* =================================================================== */}
       {/* CABEÇALHO SUPERIOR FIXO — LOGO · 4 ABAS · TEMA + CONFIGURAÇÕES      */}
       {/* =================================================================== */}
@@ -349,7 +359,7 @@ export function ProtocolShell() {
         style={{ backgroundColor: "var(--bg-header)" }}
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="flex h-16 sm:h-[68px] items-center justify-between gap-4">
+          <div className="flex h-[72px] sm:h-[76px] items-center justify-between gap-4">
             {/* Esquerda: Emblema Vault Engineering + Assinatura Tipográfica */}
             <button
               type="button"
@@ -357,25 +367,18 @@ export function ProtocolShell() {
               className="flex items-center gap-3 text-left group shrink-0 cursor-pointer"
               aria-label="Vault Engineering — Ir para Transferência Direta"
             >
-              <div className="relative h-10 w-10 sm:h-11 sm:w-11 shrink-0 overflow-hidden rounded-lg bg-[#161412] border border-[#D4AF63]/45 shadow-xs transition-colors duration-200 group-hover:border-[#D4AF63]/80">
+              <div className="relative h-11 w-11 sm:h-12 sm:w-12 shrink-0 overflow-hidden rounded-lg bg-[#161412] border border-[#D4AF63]/45 shadow-xs transition-colors duration-200 group-hover:border-[#D4AF63]/80">
                 <img
-                  src="/vaultEngineering_logo.jpg"
+                  src="/vaultEngineering_logo.png"
                   alt="Logo Vault Engineering"
-                  className="absolute pointer-events-none select-none"
-                  style={{
-                    width: "365%",
-                    maxWidth: "none",
-                    left: "50%",
-                    top: "-24.5%",
-                    transform: "translateX(-50%)",
-                  }}
+                  className="h-full w-full object-cover pointer-events-none select-none"
                 />
               </div>
               <div className="leading-tight">
-                <div className="font-serif text-lg sm:text-[21px] font-semibold tracking-tight text-ink">
+                <div className="font-serif text-xl sm:text-[23px] font-semibold tracking-tight text-ink">
                   Vault Engineering
                 </div>
-                <div className="text-[10px] font-medium uppercase tracking-[0.16em] text-gold">
+                <div className="text-xs font-medium uppercase tracking-[0.14em] text-gold">
                   Regulated RWA Protocol
                 </div>
               </div>
@@ -394,7 +397,7 @@ export function ProtocolShell() {
                     type="button"
                     onClick={() => handleSelectTab(tab.id)}
                     aria-current={isActive ? "page" : undefined}
-                    className={`relative h-full px-3.5 xl:px-4 inline-flex items-center text-[13px] font-medium transition-colors duration-200 cursor-pointer ${
+                    className={`relative h-full px-3.5 xl:px-4.5 inline-flex items-center text-sm font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap ${
                       isActive
                         ? "text-ink bg-gold-soft/70"
                         : "text-ink-secondary hover:text-ink hover:bg-gold-soft/35"
@@ -404,7 +407,7 @@ export function ProtocolShell() {
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className="absolute inset-x-2.5 bottom-0 h-[2px] rounded-full bg-gold"
+                        className="absolute inset-x-3 bottom-0 h-[2.5px] rounded-full bg-gold"
                       />
                     )}
                   </button>
@@ -412,9 +415,9 @@ export function ProtocolShell() {
               })}
             </nav>
 
-            {/* Direita: Switch de Tema Claro/Escuro (simétrico) + Gatilho Configurações + Menu Mobile */}
-            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-              {/* Switch de Tema Claro / Escuro — geometria determinística 60×32px (interno 58×30px, pino 24×24px, folga exata 3px em todos os lados) */}
+            {/* Direita: Switch de Tema Claro/Escuro (100% simétrico) + Gatilho Configurações + Menu Mobile */}
+            <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+              {/* Switch de Tema Claro / Escuro — posicionamento absoluto 100% simétrico (3px à esquerda no Claro, 3px à direita no Escuro) */}
               <button
                 type="button"
                 role="switch"
@@ -426,29 +429,29 @@ export function ProtocolShell() {
                 }
                 title={isDark ? "Mudar para Modo Claro" : "Mudar para Modo Escuro"}
                 onClick={toggleTheme}
-                className="relative inline-flex h-8 w-[60px] shrink-0 items-center rounded-full border border-strong bg-elevated transition-colors duration-200 hover:border-active cursor-pointer"
+                className="relative box-border inline-flex h-9 w-[68px] shrink-0 items-center rounded-full border border-strong bg-elevated transition-colors duration-200 hover:border-active cursor-pointer"
               >
-                {/* Ícones de trilha centralizados exatamente em (15px, 15px) e (43px, 15px) */}
+                {/* Ícones de trilha exatamente centralizados sobre as posições finais do pino (3px da borda esquerda e 3px da borda direita) */}
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-[3px] top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center opacity-0 dark:opacity-55 transition-opacity duration-200"
+                  className="pointer-events-none absolute left-[3px] top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center opacity-0 dark:opacity-60 transition-opacity duration-200"
                 >
-                  <SunIcon className="h-3.5 w-3.5 text-ink-muted" />
+                  <SunIcon className="h-4 w-4 text-ink-muted" />
                 </span>
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute right-[3px] top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center opacity-55 dark:opacity-0 transition-opacity duration-200"
+                  className="pointer-events-none absolute right-[3px] top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center opacity-60 dark:opacity-0 transition-opacity duration-200"
                 >
-                  <MoonIcon className="h-3.5 w-3.5 text-ink-muted" />
+                  <MoonIcon className="h-4 w-4 text-ink-muted" />
                 </span>
 
-                {/* Pino móvel 24×24px centralizado verticalmente e deslocado 0px ↔ 28px via classe .dark (0 layout shift na hidratação) */}
+                {/* Pino móvel 28×28px (1.75rem) com margem determinística de 3px em ambos os lados (zero translate-x) */}
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-[3px] top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full bg-surface-solid border border-gold-border shadow-xs translate-x-0 dark:translate-x-[28px] transition-transform duration-200 ease-out"
+                  className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-[3px] dark:left-[calc(100%-3px-1.75rem)] flex h-7 w-7 items-center justify-center rounded-full bg-surface-solid border border-gold-border shadow-xs transition-[left] duration-200 ease-out"
                 >
-                  <SunIcon className="h-3.5 w-3.5 text-gold block dark:hidden" />
-                  <MoonIcon className="h-3.5 w-3.5 text-gold hidden dark:block" />
+                  <SunIcon className="h-4 w-4 text-gold block dark:hidden" />
+                  <MoonIcon className="h-4 w-4 text-gold hidden dark:block" />
                 </span>
               </button>
 
@@ -459,15 +462,15 @@ export function ProtocolShell() {
                 aria-expanded={settingsOpen}
                 aria-controls="execution-settings-drawer"
                 aria-label="Abrir configurações de execução"
-                title="Configurações de Execução, Persona, Rede e MetaMask"
-                className={`inline-flex h-9 items-center gap-2 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                title="Configurações de Execução, Persona, Rede e Dados Avançados"
+                className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 sm:px-3.5 text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer ${
                   settingsOpen
                     ? "border-active bg-gold-soft text-ink"
                     : "border-strong bg-surface-solid/90 text-ink hover:border-active"
                 }`}
               >
                 <span
-                  className={`h-2 w-2 rounded-full shrink-0 ${
+                  className={`h-2.5 w-2.5 rounded-full shrink-0 ${
                     isBlockError
                       ? "bg-danger"
                       : executionMode === "sandbox" && sandboxEnabledForChain
@@ -477,8 +480,8 @@ export function ProtocolShell() {
                           : "bg-ink-muted"
                   }`}
                 />
-                <SlidersIcon className="h-3.5 w-3.5 text-gold shrink-0" />
-                <span className="hidden sm:inline font-mono text-[11px] tracking-tight">
+                <SlidersIcon className="h-4 w-4 text-gold shrink-0" />
+                <span className="hidden sm:inline font-mono text-xs tracking-tight">
                   {compactSummary}
                 </span>
               </button>
@@ -490,9 +493,9 @@ export function ProtocolShell() {
                 aria-expanded={mobileMenuOpen}
                 aria-controls="mobile-nav-drawer"
                 aria-label="Abrir menu de navegação"
-                className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-strong bg-surface-solid text-ink hover:border-active cursor-pointer"
+                className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-xl border border-strong bg-surface-solid text-ink hover:border-active cursor-pointer"
               >
-                <MenuIcon open={mobileMenuOpen} className="h-4.5 w-4.5" />
+                <MenuIcon open={mobileMenuOpen} className="h-5 w-5" />
               </button>
             </div>
           </div>
@@ -506,7 +509,7 @@ export function ProtocolShell() {
           >
             <nav
               aria-label="Navegação mobile"
-              className="mx-auto max-w-7xl px-4 py-3 space-y-1.5"
+              className="mx-auto max-w-7xl px-4 py-3.5 space-y-2"
             >
               {DAPP_TABS.map((tab) => {
                 const isActive = tab.id === activeTab;
@@ -516,21 +519,21 @@ export function ProtocolShell() {
                     type="button"
                     onClick={() => handleSelectTab(tab.id)}
                     aria-current={isActive ? "page" : undefined}
-                    className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                    className={`w-full rounded-xl border px-4 py-3 text-left transition-colors cursor-pointer ${
                       isActive
                         ? "border-active bg-gold-soft text-ink"
                         : "border-transparent hover:bg-elevated-soft text-ink-secondary"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-ink">
+                      <span className="text-base font-semibold text-ink">
                         {tab.label}
                       </span>
                       {isActive && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-gold" />
+                        <span className="h-2 w-2 rounded-full bg-gold" />
                       )}
                     </div>
-                    <div className="text-[11px] text-ink-secondary mt-0.5">
+                    <div className="text-xs text-ink-secondary mt-0.5">
                       {tab.subtitle}
                     </div>
                   </button>
@@ -542,11 +545,16 @@ export function ProtocolShell() {
       </header>
 
       {/* =================================================================== */}
-      {/* MENU LATERAL DIREITO FLUTUANTE / RETRÁTIL DE CONFIGURAÇÕES          */}
+      {/* MENU LATERAL DIREITO (PUSH EM DESKTOP + ABERTURA POR PROXIMIDADE)   */}
       {/* =================================================================== */}
       <ExecutionDrawer
         open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+        onOpenChange={(next) => {
+          setSettingsOpen(next);
+          if (!next) setSettingsPinned(false);
+        }}
+        pinned={settingsPinned}
+        onTogglePin={() => setSettingsPinned((p) => !p)}
         hasMounted={hasMounted}
         selectedChainId={selectedChainId}
         onSelectChain={handleSelectChain}
@@ -578,11 +586,11 @@ export function ProtocolShell() {
       {/* =================================================================== */}
       {/* CONTEÚDO PRINCIPAL                                                  */}
       {/* =================================================================== */}
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 py-7 sm:py-8 space-y-6">
+      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 py-7 sm:py-9 space-y-7">
         {/* Cabeçalho Editorial do Módulo Ativo */}
-        <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-subtle">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-gold">
+        <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-subtle">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-gold">
               <span>EURt · USDt · GBPt</span>
               <span className="text-ink-muted" aria-hidden="true">
                 /
@@ -591,10 +599,10 @@ export function ProtocolShell() {
                 {activeChainMeta.name}
               </span>
             </div>
-            <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-ink">
+            <h1 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
               {activeTabMeta.label}
             </h1>
-            <p className="text-xs sm:text-sm text-ink-secondary max-w-2xl">
+            <p className="text-sm sm:text-base text-ink-secondary max-w-2xl">
               {activeTabMeta.subtitle}
             </p>
           </div>
@@ -602,16 +610,16 @@ export function ProtocolShell() {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-2 self-start sm:self-end rounded-full border border-subtle bg-surface px-3.5 py-1.5 text-[11px] text-ink-secondary hover:border-active hover:text-ink transition-colors backdrop-blur-md cursor-pointer"
-            title="Clique para ajustar modo de execução, persona ou rede"
+            className="inline-flex items-center gap-2 self-start sm:self-end rounded-full border border-subtle bg-surface px-4 py-2 text-xs sm:text-sm font-medium text-ink-secondary hover:border-active hover:text-ink transition-colors backdrop-blur-md cursor-pointer"
+            title="Clique para ajustar modo de execução, persona, rede ou dados avançados"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-gold shrink-0" />
+            <span className="h-2 w-2 rounded-full bg-gold shrink-0" />
             <span>
               {hasMounted && executionMode === "sandbox" && sandboxEnabledForChain
-                ? `Sandbox ativo (${sandboxPersona}) · assinaturas em testnet`
+                ? `Sandbox ativo (${sandboxPersona}) · demonstração em testnet`
                 : executionMode === "wallet"
                   ? "Carteira própria · assinatura direta via MetaMask"
-                  : "Leitura pública on-chain · Zero PII"}
+                  : "Leitura pública · Zero PII"}
             </span>
           </button>
         </section>
@@ -630,22 +638,24 @@ export function ProtocolShell() {
       {/* =================================================================== */}
       {/* RODAPÉ INSTITUCIONAL DISCRETO                                       */}
       {/* =================================================================== */}
-      <footer className="border-t border-subtle bg-surface/90 backdrop-blur-md py-6 mt-12">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-ink-secondary">
+      <footer className="border-t border-subtle bg-surface/90 backdrop-blur-md py-7 mt-12">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm text-ink-secondary">
           <div className="space-y-1">
-            <div className="font-serif text-sm font-semibold text-ink">
+            <div className="font-serif text-base font-semibold text-ink">
               Vault Engineering · Regulated RWA Protocol
             </div>
-            <p className="text-[11px] text-ink-secondary leading-relaxed">
+            <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
               Protótipo acadêmico em rede de testes ({activeChainMeta.name}) com
               ativos fictícios (EURt, USDt, GBPt). Controles técnicos on-chain
               não equivalem a certificação ou autorização regulatória.
             </p>
           </div>
-          <span className="font-mono text-[11px] text-ink-muted shrink-0">
+          <span className="font-mono text-xs text-ink-muted shrink-0">
             Zero PII On-Chain ·{" "}
-            {demoWallets ? "9 Carteiras Sintéticas" : "Sem Deploy"} ·{" "}
-            {contracts.eurt ? shortenAddress(contracts.eurt) : "—"}
+            {demoWallets ? "9 Carteiras Sintéticas" : "Sem Deploy"}
+            {advancedData && contracts.eurt
+              ? ` · ${shortenAddress(contracts.eurt)}`
+              : ""}
           </span>
         </div>
       </footer>

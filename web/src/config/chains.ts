@@ -10,9 +10,21 @@ export type SupportedChainId =
   | typeof ANVIL_CHAIN_ID;
 
 export const DEFAULT_RPC_URLS: Readonly<Record<SupportedChainId, string>> = {
-  [BASE_SEPOLIA_CHAIN_ID]: "https://sepolia.base.org",
+  [BASE_SEPOLIA_CHAIN_ID]: "https://base-sepolia-rpc.publicnode.com",
   [ETH_SEPOLIA_CHAIN_ID]: "https://ethereum-sepolia-rpc.publicnode.com",
   [ANVIL_CHAIN_ID]: "http://127.0.0.1:8545",
+};
+
+export const FALLBACK_RPC_URLS: Readonly<Record<SupportedChainId, readonly string[]>> = {
+  [BASE_SEPOLIA_CHAIN_ID]: [
+    "https://base-sepolia-rpc.publicnode.com",
+    "https://sepolia.base.org",
+  ],
+  [ETH_SEPOLIA_CHAIN_ID]: [
+    "https://ethereum-sepolia-rpc.publicnode.com",
+    "https://rpc.sepolia.org",
+  ],
+  [ANVIL_CHAIN_ID]: ["http://127.0.0.1:8545"],
 };
 
 export function isAnvilEnabled(): boolean {
@@ -33,6 +45,17 @@ export function getRpcUrlForChain(chainId: SupportedChainId): string {
     );
   }
   return DEFAULT_RPC_URLS[ANVIL_CHAIN_ID];
+}
+
+export function getRpcUrlsForChain(chainId: SupportedChainId): string[] {
+  const primary = getRpcUrlForChain(chainId);
+  const urls: string[] = [primary];
+  for (const candidate of FALLBACK_RPC_URLS[chainId]) {
+    if (!urls.includes(candidate)) {
+      urls.push(candidate);
+    }
+  }
+  return urls;
 }
 
 export const SUPPORTED_CHAINS: readonly [Chain, ...Chain[]] = isAnvilEnabled()

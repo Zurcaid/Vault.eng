@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { WagmiProvider } from "wagmi";
 import { wagmiConfig } from "@/config/wagmi";
+import { PreferencesProvider } from "./PreferencesProvider";
 import { ProceduralBackground } from "./ProceduralBackground";
 import { ThemeProvider } from "./ThemeProvider";
 
@@ -26,12 +27,14 @@ export function Providers({ children }: ProvidersProps) {
 
   return (
     <ThemeProvider>
-      <ProceduralBackground />
-      <WagmiProvider config={wagmiConfig}>
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      </WagmiProvider>
+      <PreferencesProvider>
+        <ProceduralBackground />
+        <WagmiProvider config={wagmiConfig}>
+          <QueryClientProvider client={queryClient}>
+            {children}
+          </QueryClientProvider>
+        </WagmiProvider>
+      </PreferencesProvider>
     </ThemeProvider>
   );
 }

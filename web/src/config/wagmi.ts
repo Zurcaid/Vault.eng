@@ -5,20 +5,18 @@ import {
   DEFAULT_RPC_URLS,
   ETH_SEPOLIA_CHAIN_ID,
   SUPPORTED_CHAINS,
-  getRpcUrlForChain,
+  getRpcUrlsForChain,
 } from "./chains";
 
-function buildResilientTransport(
-  primaryUrl: string,
-  fallbackUrl: string,
-) {
-  if (primaryUrl === fallbackUrl) {
-    return http(primaryUrl, { timeout: 10_000 });
+function buildResilientTransport(urls: readonly string[], timeout = 12_000) {
+  const unique = Array.from(new Set(urls.filter(Boolean)));
+  if (unique.length <= 1) {
+    return http(unique[0], { timeout });
   }
-  return fallback([
-    http(primaryUrl, { timeout: 10_000 }),
-    http(fallbackUrl, { timeout: 10_000 }),
-  ]);
+  return fallback(
+    unique.map((url) => http(url, { timeout })),
+    { rank: false, retryCount: 2 },
+  );
 }
 
 export const wagmiConfig = createConfig({
@@ -30,12 +28,12 @@ export const wagmiConfig = createConfig({
   ],
   transports: {
     [BASE_SEPOLIA_CHAIN_ID]: buildResilientTransport(
-      getRpcUrlForChain(BASE_SEPOLIA_CHAIN_ID),
-      DEFAULT_RPC_URLS[BASE_SEPOLIA_CHAIN_ID],
+      getRpcUrlsForChain(BASE_SEPOLIA_CHAIN_ID),
+      12_000,
     ),
     [ETH_SEPOLIA_CHAIN_ID]: buildResilientTransport(
-      getRpcUrlForChain(ETH_SEPOLIA_CHAIN_ID),
-      DEFAULT_RPC_URLS[ETH_SEPOLIA_CHAIN_ID],
+      getRpcUrlsForChain(ETH_SEPOLIA_CHAIN_ID),
+      12_000,
     ),
     [ANVIL_CHAIN_ID]: http(DEFAULT_RPC_URLS[ANVIL_CHAIN_ID], { timeout: 5_000 }),
   },

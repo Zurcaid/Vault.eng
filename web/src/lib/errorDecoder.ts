@@ -390,3 +390,36 @@ export function decodeProtocolError(
     rawMessage,
   };
 }
+
+/**
+ * Remove ruídos técnicos de bibliotecas (`Version: @wagmi/core@...`, `Docs: https://...`, `Details:`)
+ * quando o usuário está no modo padrão (sem Dados Avançados).
+ */
+export function sanitizeUiErrorMessage(
+  raw: string | null | undefined,
+  advancedData: boolean,
+): string {
+  if (!raw) return "Não foi possível concluir a operação no momento.";
+  if (advancedData) return raw;
+
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes("provider not found") ||
+    lower.includes("connector not found")
+  ) {
+    return "Nenhuma extensão de carteira EVM (como MetaMask) foi detectada neste navegador.";
+  }
+  if (lower.includes("user rejected") || lower.includes("user denied")) {
+    return "A solicitação foi cancelada na carteira.";
+  }
+
+  const cleaned = raw
+    .replace(/\bVersion:\s*[^\n]+/gi, "")
+    .replace(/\bDocs:\s*https?:\/\/\S+/gi, "")
+    .replace(/\bURL:\s*https?:\/\/\S+/gi, "")
+    .replace(/\bRequest body:\s*[^\n]+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return cleaned || "Não foi possível concluir a operação no momento.";
+}

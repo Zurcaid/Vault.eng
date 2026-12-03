@@ -3,6 +3,7 @@ import {
   createPublicClient,
   createWalletClient,
   encodeFunctionData,
+  fallback,
   http,
   isAddress,
   keccak256,
@@ -27,6 +28,7 @@ import {
   BASE_SEPOLIA_CHAIN_ID,
   DEFAULT_RPC_URLS,
   ETH_SEPOLIA_CHAIN_ID,
+  FALLBACK_RPC_URLS,
   isAnvilEnabled,
   type SupportedChainId,
 } from "@/config/chains";
@@ -208,22 +210,41 @@ async function withSignerLock<T>(
 // -----------------------------------------------------------------------------
 // Resolução de RPC e Contas (100% Server-Side)
 // -----------------------------------------------------------------------------
-function getServerRpcUrl(chainId: SupportedChainId): string {
+function getServerRpcUrls(chainId: SupportedChainId): string[] {
+  const candidates: string[] = [];
   if (chainId === BASE_SEPOLIA_CHAIN_ID) {
-    return (
+    const envPrimary =
       process.env.BASE_SEPOLIA_RPC_URL?.trim() ||
-      process.env.NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL?.trim() ||
-      DEFAULT_RPC_URLS[BASE_SEPOLIA_CHAIN_ID]
-    );
-  }
-  if (chainId === ETH_SEPOLIA_CHAIN_ID) {
-    return (
+      process.env.NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL?.trim();
+    if (envPrimary) candidates.push(envPrimary);
+  } else if (chainId === ETH_SEPOLIA_CHAIN_ID) {
+    const envPrimary =
       process.env.ETH_SEPOLIA_RPC_URL?.trim() ||
-      process.env.NEXT_PUBLIC_ETH_SEPOLIA_RPC_URL?.trim() ||
-      DEFAULT_RPC_URLS[ETH_SEPOLIA_CHAIN_ID]
+      process.env.NEXT_PUBLIC_ETH_SEPOLIA_RPC_URL?.trim();
+    if (envPrimary) candidates.push(envPrimary);
+  } else {
+    candidates.push(
+      process.env.ANVIL_RPC_URL?.trim() || DEFAULT_RPC_URLS[ANVIL_CHAIN_ID],
     );
   }
-  return process.env.ANVIL_RPC_URL?.trim() || DEFAULT_RPC_URLS[ANVIL_CHAIN_ID];
+
+  for (const url of FALLBACK_RPC_URLS[chainId]) {
+    if (!candidates.includes(url)) {
+      candidates.push(url);
+    }
+  }
+  return candidates;
+}
+
+function createServerTransport(chainId: SupportedChainId) {
+  const urls = getServerRpcUrls(chainId);
+  if (urls.length <= 1) {
+    return http(urls[0], { timeout: 20_000 });
+  }
+  return fallback(
+    urls.map((url) => http(url, { timeout: 20_000 })),
+    { rank: false, retryCount: 2 },
+  );
 }
 
 function normalizePrivateKey(raw: string): `0x${string}` {
@@ -592,9 +613,30 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const rpcUrl = getServerRpcUrl(chainId);
-  const transport = http(rpcUrl, { timeout: 25_000 });
-  const publicClient = createPublicClient({ chain, transport });
+  const transport = createServerTransport(chainId);
+  const publicClient = createPublicClient({
+    chain,
+    transport,
+    pollingInterval: 1_500,
+  });
+
+  // Watchdog (checkAndEnforceReserve) é permissionless: caso a persona sintética escolhida
+  // (ex.: W3, W4, W7, W8, W9) não tenha saldo de ETH para gás na testnet, usa o assinante ADMIN financiado.
+  let effectivePersona: SandboxPersonaId = requestedPersona;
+  let watchdogRelayedByAdmin = false;
+  if (action === "checkAndEnforceReserve" && requestedPersona !== "ADMIN") {
+    try {
+      const balance = await publicClient.getBalance({ address: account.address });
+      if (balance < 50_000_000_000_000n) {
+        account = deriveAdminAccount(chainId);
+        effectivePersona = "ADMIN";
+        watchdogRelayedByAdmin = true;
+      }
+    } catch {
+      // Se a consulta de saldo falhar, segue com a conta original
+    }
+  }
+
   const walletClient = createWalletClient({ account, chain, transport });
 
   const tokenSymbolContext =
@@ -1381,23 +1423,44 @@ export async function POST(req: NextRequest) {
         );
         if (!tokenMeta) return jsonError("Token inválido (use EURt, USDt ou GBPt).");
 
-        let shouldPause: boolean;
-        if (typeof body.paused === "boolean") {
-          shouldPause = body.paused;
-        } else {
-          const currentlyPaused = await publicClient.readContract({
-            address: tokenMeta.address,
-            abi: RegulatedTokenAbi,
-            functionName: "paused",
-          });
-          shouldPause = !currentlyPaused;
+        const currentlyPaused = await publicClient.readContract({
+          address: tokenMeta.address,
+          abi: RegulatedTokenAbi,
+          functionName: "paused",
+        });
+
+        const shouldPause =
+          typeof body.paused === "boolean" ? body.paused : !currentlyPaused;
+
+        if (currentlyPaused === shouldPause) {
+          return NextResponse.json(
+            {
+              ok: true,
+              txHash: null,
+              receiptStatus: "success",
+              explorerUrl: null,
+              decodedError: null,
+              message: shouldPause
+                ? `O ativo ${tokenMeta.symbol} já se encontra pausado on-chain.`
+                : `O ativo ${tokenMeta.symbol} já está ativo (despausado) on-chain.`,
+            } satisfies SandboxExecuteResponse,
+            { status: 200, headers: { "Cache-Control": "no-store" } },
+          );
         }
+
+        const fnName = shouldPause ? "pause" : "unpause";
+        await publicClient.simulateContract({
+          address: tokenMeta.address,
+          abi: RegulatedTokenAbi,
+          functionName: fnName,
+          account,
+        });
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({
           address: tokenMeta.address,
           abi: RegulatedTokenAbi,
-          functionName: shouldPause ? "pause" : "unpause",
+          functionName: fnName,
           nonce,
         });
         const receipt = await publicClient.waitForTransactionReceipt({
@@ -1492,7 +1555,7 @@ export async function POST(req: NextRequest) {
           ),
         );
 
-        await publicClient.simulateContract({
+        const { request } = await publicClient.simulateContract({
           address: contracts.reserveAttestation,
           abi: ReserveAttestationAbi,
           functionName: "publishAttestation",
@@ -1502,10 +1565,7 @@ export async function POST(req: NextRequest) {
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({
-          address: contracts.reserveAttestation,
-          abi: ReserveAttestationAbi,
-          functionName: "publishAttestation",
-          args: [tokenMeta.address, attestedReserve, validUntil, reportHash],
+          ...request,
           nonce,
         });
         const receipt = await publicClient.waitForTransactionReceipt({
@@ -1514,17 +1574,27 @@ export async function POST(req: NextRequest) {
 
         let responseMessage: string;
         if (preset === "DEFICIT_95") {
-          const isPausedAfter = await publicClient.readContract({
-            address: tokenMeta.address,
-            abi: RegulatedTokenAbi,
-            functionName: "paused",
-          });
+          let isPausedAfter = false;
+          try {
+            isPausedAfter = await publicClient.readContract({
+              address: tokenMeta.address,
+              abi: RegulatedTokenAbi,
+              functionName: "paused",
+              blockNumber: receipt.blockNumber,
+            });
+          } catch {
+            isPausedAfter = await publicClient.readContract({
+              address: tokenMeta.address,
+              abi: RegulatedTokenAbi,
+              functionName: "paused",
+            });
+          }
           if (!wasPausedBefore && isPausedAfter) {
             responseMessage = `Atestação de déficit (95%) publicada para ${tokenMeta.symbol}. A pausa automática foi acionada on-chain.`;
           } else if (wasPausedBefore && isPausedAfter) {
             responseMessage = `Atestação de déficit (95%) publicada para ${tokenMeta.symbol}. O token já estava pausado on-chain.`;
           } else {
-            responseMessage = `Atestação de déficit (95%) publicada para ${tokenMeta.symbol}. A política de auto-pausa está desabilitada; novos mints permanecem bloqueados (Código 13).`;
+            responseMessage = `Atestação de déficit (95%) publicada para ${tokenMeta.symbol}. A política de auto-pausa está desabilitada; novos mints permanecem bloqueados.`;
           }
         } else if (preset === "HEALTHY_120") {
           responseMessage = `Lastro de ${tokenMeta.symbol} reatestado com folga de 120% (validade +30 dias). Se o ativo estiver pausado, requer despausa manual da governança.`;
@@ -1572,15 +1642,16 @@ export async function POST(req: NextRequest) {
 
         const nonce = await getFreshNonce();
         const txHash = await walletClient.writeContract({
-          address: contracts.reserveAttestation,
-          abi: ReserveAttestationAbi,
-          functionName: "checkAndEnforceReserve",
-          args: [tokenMeta.address],
+          ...sim.request,
           nonce,
         });
         const receipt = await publicClient.waitForTransactionReceipt({
           hash: txHash,
         });
+
+        const actorNote = watchdogRelayedByAdmin
+          ? `${effectivePersona} (relayer financiado no lugar de ${requestedPersona})`
+          : effectivePersona;
 
         return NextResponse.json(
           {
@@ -1590,8 +1661,8 @@ export async function POST(req: NextRequest) {
             explorerUrl: getExplorerTxUrl(chainId, txHash),
             decodedError: null,
             message: willAutoPause
-              ? `Watchdog permissionless (${requestedPersona}) detectou violação de lastro/validade e pausou ${tokenMeta.symbol} automaticamente.`
-              : `Watchdog permissionless (${requestedPersona}) executado com sucesso: ${tokenMeta.symbol} já estava saudável ou pausado (idempotente).`,
+              ? `Watchdog (${actorNote}) detectou violação de lastro/validade e pausou ${tokenMeta.symbol} automaticamente.`
+              : `Watchdog (${actorNote}) executado com sucesso: ${tokenMeta.symbol} já estava saudável ou pausado (operação idempotente).`,
           } satisfies SandboxExecuteResponse,
           { status: 200, headers: { "Cache-Control": "no-store" } },
         );
@@ -1612,11 +1683,18 @@ export async function POST(req: NextRequest) {
             receiptStatus: "error",
             explorerUrl: null,
             decodedError: null,
-            message: `A carteira Sandbox ${requestedPersona} (${account.address.slice(0, 8)}...) não possui saldo suficiente de ETH de testnet para pagar o gás da transação.`,
+            message: `A carteira Sandbox ${effectivePersona} não possui saldo suficiente de ETH de testnet para pagar o gás da transação.`,
           } satisfies SandboxExecuteResponse,
           { status: 200, headers: { "Cache-Control": "no-store" } },
         );
       }
+
+      const fallbackMessage =
+        decoded.errorName !== null
+          ? decoded.translated.messagePtBr
+          : decoded.rawMessage && decoded.rawMessage.length > 0
+            ? `Erro ao executar na rede: ${decoded.rawMessage.slice(0, 220)}`
+            : decoded.translated.messagePtBr;
 
       return NextResponse.json(
         {
@@ -1624,9 +1702,9 @@ export async function POST(req: NextRequest) {
           txHash: null,
           receiptStatus: "error",
           explorerUrl: null,
-          decodedError: decoded.translated,
+          decodedError: decoded.errorName ? decoded.translated : null,
           errorName: decoded.errorName,
-          message: decoded.translated.messagePtBr || decoded.rawMessage,
+          message: fallbackMessage,
         } satisfies SandboxExecuteResponse,
         { status: 200, headers: { "Cache-Control": "no-store" } },
       );

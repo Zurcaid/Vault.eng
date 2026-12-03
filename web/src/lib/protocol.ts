@@ -171,8 +171,39 @@ export async function callSandboxExecute(
     body: JSON.stringify(payload),
   });
 
-  const data = (await res.json()) as SandboxExecuteResponse;
-  return data;
+  const text = await res.text();
+  try {
+    const data = JSON.parse(text) as SandboxExecuteResponse;
+    if (data && typeof data === "object" && "ok" in data) {
+      return data;
+    }
+  } catch {
+    // Resposta não-JSON (ex.: 502/504 do provedor)
+  }
+
+  return {
+    ok: false,
+    txHash: null,
+    receiptStatus: "error",
+    explorerUrl: null,
+    decodedError: null,
+    message:
+      res.status >= 500
+        ? `O servidor Sandbox retornou erro temporário (HTTP ${res.status}). Tente novamente em alguns segundos.`
+        : `Resposta inesperada do servidor Sandbox (HTTP ${res.status}).`,
+  };
+}
+
+export function formatPersonaRole(
+  role: string,
+  advancedData: boolean,
+): string {
+  if (advancedData) return role;
+  return role
+    .replace(/\s*\(ISO\s*\d+\)/gi, "")
+    .replace(/\s*\(Status\s+[A-Z_]+\)/gi, "")
+    .replace(/Papéis COMPLIANCE_ROLE e GOVERNANCE_ROLE/i, "Gestão de compliance, governança e reservas")
+    .trim();
 }
 
 export function resolveWalletDisplay(

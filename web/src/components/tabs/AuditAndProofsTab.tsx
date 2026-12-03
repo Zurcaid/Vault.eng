@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   keccak256,
-  parseAbiItem,
+  parseEventLogs,
   stringToHex,
   zeroAddress,
   type Address,
   type Hash,
+  type Log,
 } from "viem";
 import { usePublicClient, useWriteContract } from "wagmi";
 import {
@@ -33,8 +34,11 @@ import {
   getExplorerTxUrl,
   isCoreProtocolDeployed,
 } from "@/config/contracts";
-import { decodeProtocolError } from "@/lib/errorDecoder";
-import { fetchLogsPaginated } from "@/lib/eventLogs";
+import {
+  PROTOCOL_COMBINED_ABI,
+  decodeProtocolError,
+} from "@/lib/errorDecoder";
+import { fetchProtocolRawLogsPaginated } from "@/lib/eventLogs";
 import {
   formatTimestampPtBr,
   formatTokenAmount,
@@ -47,6 +51,7 @@ import {
   resolveWalletDisplay,
   type RegulatedTokenSymbol,
 } from "@/lib/protocol";
+import { useAdvancedData } from "../PreferencesProvider";
 import {
   ActionFeedbackCard,
   EmptyDeploymentNotice,
@@ -54,37 +59,22 @@ import {
   type TabCommonProps,
 } from "./types";
 
-const EV_TRANSFER_ATTEMPT_BLOCKED = parseAbiItem(
-  "event TransferAttemptBlocked(address indexed caller, address indexed from, address indexed to, uint256 amount, uint8 primaryCode, uint16 failureMask, uint64 timestamp)",
-);
-const EV_OFFER_SETTLED = parseAbiItem(
-  "event OfferSettled(uint256 indexed offerId, uint256 indexed bidId, address indexed seller, address buyer, uint256 baseAmount, uint256 grossPrice, uint256 sellerFee, uint256 buyerFee, uint64 timestamp)",
-);
-const EV_IDENTITY_REVOKED = parseAbiItem(
-  "event IdentityRevoked(address indexed wallet, string reason, address indexed revokedBy, uint64 timestamp)",
-);
-const EV_IDENTITY_UPDATED = parseAbiItem(
-  "event IdentityUpdated(address indexed wallet, uint8 status, uint16 jurisdiction, uint64 lockupUntil, uint64 kycExpiresAt, address indexed updatedBy, uint64 timestamp)",
-);
-const EV_ENGINE_UPGRADED = parseAbiItem(
-  "event ComplianceEngineUpgraded(uint256 indexed version, address indexed oldEngine, address indexed newEngine, string reason, address updatedBy, uint64 timestamp)",
-);
-const EV_RESERVE_ATTESTED = parseAbiItem(
-  "event ReserveAttested(address indexed token, uint256 attestedReserve, uint64 validUntil, address indexed auditor, bytes32 reportHash, uint64 timestamp)",
-);
-const EV_AUTO_PAUSE_TRIGGERED = parseAbiItem(
-  "event AutoPauseTriggered(address indexed token, uint8 indexed reason, uint256 currentSupply, uint256 attestedReserve, uint64 validUntil, address indexed triggeredBy, uint64 timestamp)",
-);
-
 const ATTESTER_ROLE = keccak256(stringToHex("ATTESTER_ROLE"));
 const GOVERNANCE_ROLE = keccak256(stringToHex("GOVERNANCE_ROLE"));
 const RESERVE_VALIDITY_SECONDS = 30n * 86_400n;
 
-const AUTO_PAUSE_REASON_LABELS: Readonly<Record<number, string>> = {
-  0: "Saudável (NONE)",
-  1: "Déficit de Lastro (RESERVE_DEFICIT)",
-  2: "Atestação Expirada (ATTESTATION_EXPIRED)",
-  3: "Sem Atestação (NO_ATTESTATION)",
+const AUTO_PAUSE_REASON_LABELS: Readonly<
+  Record<number, { simple: string; technical: string }>
+> = {
+  0: { simple: "Saudável", technical: "Saudável (NONE)" },
+  1: { simple: "Déficit de Lastro", technical: "Déficit de Lastro (RESERVE_DEFICIT)" },
+  2: { simple: "Atestação Expirada", technical: "Atestação Expirada (ATTESTATION_EXPIRED)" },
+  3: { simple: "Sem Atestação", technical: "Sem Atestação (NO_ATTESTATION)" },
+};
+
+const BLOCKED_PROOF_REASON_SIMPLE: Readonly<Record<string, string>> = {
+  SenderLockupActive: "Período de carência ativo no remetente",
+  RecipientNotRegistered: "Carteira de destino sem cadastro KYC",
 };
 
 type ReservePreset = "HEALTHY_100" | "HEALTHY_120" | "DEFICIT_95";
@@ -95,23 +85,21 @@ interface TimelineEventItem {
   logIndex: number;
   txHash: Hash;
   timestamp: bigint;
-  category:
-    | "BLOCK"
-    | "SETTLEMENT"
-    | "REVOCATION"
-    | "IDENTITY"
-    | "UPGRADE"
-    | "RESERVE"
-    | "AUTOPAUSE";
-  badge: string;
+  badgeSimple: string;
+  badgeTechnical: string;
   badgeCls: string;
-  title: string;
-  detail: string;
+  titleSimple: string;
+  titleTechnical: string;
+  detailSimple: string;
+  detailTechnical: string;
 }
 
-const MAX_SAFE_COVERAGE_BPS = 99_999_900n; // Teto seguro: 999.999,00% (evita Infinity em entradas extremas — AUD8-03)
+const MAX_SAFE_COVERAGE_BPS = 99_999_900n; // Teto seguro: 999.999,00%
 
-function formatCoveragePctPtBr(attestedReserve: bigint, currentSupply: bigint): {
+function formatCoveragePctPtBr(
+  attestedReserve: bigint,
+  currentSupply: bigint,
+): {
   pctNumber: number;
   label: string;
 } {
@@ -123,7 +111,8 @@ function formatCoveragePctPtBr(attestedReserve: bigint, currentSupply: bigint): 
     };
   }
   const rawBps = (attestedReserve * 10_000n) / currentSupply;
-  const cappedBps = rawBps > MAX_SAFE_COVERAGE_BPS ? MAX_SAFE_COVERAGE_BPS : rawBps;
+  const cappedBps =
+    rawBps > MAX_SAFE_COVERAGE_BPS ? MAX_SAFE_COVERAGE_BPS : rawBps;
   const pct = Number(cappedBps) / 100;
   return {
     pctNumber: pct,
@@ -141,6 +130,7 @@ export function AuditAndProofsTab({
   refreshNonce,
   onRefreshGlobal,
 }: TabCommonProps) {
+  const { advancedData } = useAdvancedData();
   const isDeployed = isCoreProtocolDeployed(chainId);
   const contracts = getContractsForChain(chainId);
   const deployment = getDeploymentForChain(chainId);
@@ -149,26 +139,47 @@ export function AuditAndProofsTab({
   const publicClient = usePublicClient({ chainId });
   const { writeContractAsync } = useWriteContract();
 
-  const [selectedToken, setSelectedToken] = useState<RegulatedTokenSymbol>("EURt");
+  const [selectedToken, setSelectedToken] =
+    useState<RegulatedTokenSymbol>("EURt");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionFeedbackState | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
+
+  // Paginação incremental da trilha de auditoria ("Carregar mais")
+  const [extraLogs, setExtraLogs] = useState<Log<bigint, number, false>[]>([]);
+  const [loadMoreCursor, setLoadMoreCursor] = useState<bigint | null>(null);
+  const [hasMoreOverride, setHasMoreOverride] = useState<boolean | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(30);
 
   useEffect(() => {
     setFeedback(null);
   }, [chainId, executionMode, selectedToken]);
 
+  useEffect(() => {
+    setExtraLogs([]);
+    setLoadMoreCursor(null);
+    setHasMoreOverride(null);
+    setLoadMoreError(null);
+    setVisibleLimit(30);
+  }, [chainId, refreshNonce]);
+
   const selectedTokenMeta =
-    REGULATED_TOKENS.find((t) => t.symbol === selectedToken) ?? REGULATED_TOKENS[0];
+    REGULATED_TOKENS.find((t) => t.symbol === selectedToken) ??
+    REGULATED_TOKENS[0];
   const selectedTokenAddress = contracts[selectedTokenMeta.contractKey];
 
-  const resolveTokenSymbolByAddress = (addr: Address): string => {
-    const lower = addr.toLowerCase();
-    if (contracts.eurt?.toLowerCase() === lower) return "EURt";
-    if (contracts.usdt?.toLowerCase() === lower) return "USDt";
-    if (contracts.gbpt?.toLowerCase() === lower) return "GBPt";
-    return shortenAddress(addr);
-  };
+  const resolveTokenSymbolByAddress = useCallback(
+    (addr: Address): string => {
+      const lower = addr.toLowerCase();
+      if (contracts.eurt?.toLowerCase() === lower) return "EURt";
+      if (contracts.usdt?.toLowerCase() === lower) return "USDt";
+      if (contracts.gbpt?.toLowerCase() === lower) return "GBPt";
+      return shortenAddress(addr);
+    },
+    [contracts.eurt, contracts.usdt, contracts.gbpt],
+  );
 
   // 1. Leitura de Governança e Saúde de Lastro (getReserveHealth + getLatestAttestation)
   const governanceQuery = useQuery({
@@ -188,6 +199,7 @@ export function AuditAndProofsTab({
         contracts.secondaryMarket,
     ),
     refetchInterval: 15_000,
+    retry: 2,
     queryFn: async () => {
       if (
         !publicClient ||
@@ -256,69 +268,71 @@ export function AuditAndProofsTab({
       } | null = null;
 
       if (activeReserveAddr && activeReserveAddr.toLowerCase() !== zeroAddress) {
-        try {
-          const [health, report, autoPause, count, walletIsAttester, walletIsGovernance] =
-            await Promise.all([
-              publicClient.readContract({
+        const [
+          health,
+          report,
+          autoPause,
+          count,
+          walletIsAttester,
+          walletIsGovernance,
+        ] = await Promise.all([
+          publicClient.readContract({
+            address: activeReserveAddr,
+            abi: ReserveAttestationAbi,
+            functionName: "getReserveHealth",
+            args: [selectedTokenAddress],
+          }),
+          publicClient.readContract({
+            address: activeReserveAddr,
+            abi: ReserveAttestationAbi,
+            functionName: "getLatestAttestation",
+            args: [selectedTokenAddress],
+          }),
+          publicClient.readContract({
+            address: activeReserveAddr,
+            abi: ReserveAttestationAbi,
+            functionName: "autoPauseEnabled",
+            args: [selectedTokenAddress],
+          }),
+          publicClient.readContract({
+            address: activeReserveAddr,
+            abi: ReserveAttestationAbi,
+            functionName: "reportCount",
+            args: [selectedTokenAddress],
+          }),
+          connectedAddress
+            ? publicClient.readContract({
                 address: activeReserveAddr,
                 abi: ReserveAttestationAbi,
-                functionName: "getReserveHealth",
-                args: [selectedTokenAddress],
-              }),
-              publicClient.readContract({
-                address: activeReserveAddr,
-                abi: ReserveAttestationAbi,
-                functionName: "getLatestAttestation",
-                args: [selectedTokenAddress],
-              }),
-              publicClient.readContract({
-                address: activeReserveAddr,
-                abi: ReserveAttestationAbi,
-                functionName: "autoPauseEnabled",
-                args: [selectedTokenAddress],
-              }),
-              publicClient.readContract({
-                address: activeReserveAddr,
-                abi: ReserveAttestationAbi,
-                functionName: "reportCount",
-                args: [selectedTokenAddress],
-              }),
-              connectedAddress
-                ? publicClient.readContract({
-                    address: activeReserveAddr,
-                    abi: ReserveAttestationAbi,
-                    functionName: "hasRole",
-                    args: [ATTESTER_ROLE, connectedAddress],
-                  })
-                : Promise.resolve(false),
-              connectedAddress
-                ? publicClient.readContract({
-                    address: selectedTokenAddress,
-                    abi: RegulatedTokenAbi,
-                    functionName: "hasRole",
-                    args: [GOVERNANCE_ROLE, connectedAddress],
-                  })
-                : Promise.resolve(false),
-            ]);
+                functionName: "hasRole",
+                args: [ATTESTER_ROLE, connectedAddress],
+              })
+            : Promise.resolve(false),
+          connectedAddress
+            ? publicClient.readContract({
+                address: selectedTokenAddress,
+                abi: RegulatedTokenAbi,
+                functionName: "hasRole",
+                args: [GOVERNANCE_ROLE, connectedAddress],
+              })
+            : Promise.resolve(false),
+        ]);
 
-          reserveDetails = {
-            healthy: health[0],
-            reason: Number(health[1]),
-            currentSupply: health[2],
-            attestedReserve: health[3],
-            validUntil: health[4],
-            tokenPaused: health[5],
-            attestedAt: report.attestedAt,
-            auditor: report.auditor,
-            reportHash: report.reportHash,
-            autoPauseEnabled: autoPause,
-            reportCount: count,
-            walletIsAttester,
-            walletIsGovernance,
-          };
-        } catch {
-          reserveDetails = null;
-        }
+        reserveDetails = {
+          healthy: health[0],
+          reason: Number(health[1]),
+          currentSupply: health[2],
+          attestedReserve: health[3],
+          validUntil: health[4],
+          tokenPaused: health[5],
+          attestedAt: report.attestedAt,
+          auditor: report.auditor,
+          reportHash: report.reportHash,
+          autoPauseEnabled: autoPause,
+          reportCount: count,
+          walletIsAttester,
+          walletIsGovernance,
+        };
       }
 
       return {
@@ -337,278 +351,456 @@ export function AuditAndProofsTab({
     },
   });
 
-  // 2. Feed de Eventos On-Chain via fetchLogsPaginated (2 lotes sequenciais — AUD7-05)
+  const protocolAddresses = [
+    contracts.complianceEngine,
+    contracts.secondaryMarket,
+    contracts.identityRegistry,
+    contracts.eurt,
+    contracts.usdt,
+    contracts.gbpt,
+    contracts.reserveAttestation,
+  ].filter((a): a is Address => Boolean(a));
+
+  // 2. Feed Unificado de Eventos On-Chain (1 fila sequencial multi-contrato + catch-up do deploy)
   const eventsQuery = useQuery({
-    queryKey: ["audit-events-feed", chainId, refreshNonce],
+    queryKey: ["audit-events-feed-v2", chainId, refreshNonce],
     enabled: Boolean(
-      isDeployed &&
-        publicClient &&
-        contracts.complianceEngine &&
-        contracts.secondaryMarket &&
-        contracts.identityRegistry &&
-        contracts.eurt,
+      isDeployed && publicClient && protocolAddresses.length > 0,
     ),
     staleTime: 15_000,
+    retry: 2,
     queryFn: async () => {
-      if (
-        !publicClient ||
-        !contracts.complianceEngine ||
-        !contracts.secondaryMarket ||
-        !contracts.identityRegistry ||
-        !contracts.eurt
-      ) {
-        return null;
-      }
+      if (!publicClient || protocolAddresses.length === 0) return null;
 
-      const toBlock = await publicClient.getBlockNumber();
-      const reserveAddr = contracts.reserveAttestation;
+      return fetchProtocolRawLogsPaginated({
+        client: publicClient,
+        addresses: protocolAddresses,
+        deployedBlock,
+        chunkSize: 10_000n,
+        maxChunks: 5,
+        includeGenesisWindow: true,
+        genesisSpan: 35_000n,
+      });
+    },
+  });
 
-      const emptyLogs = {
-        logs: [] as never[],
-        scannedFromBlock: deployedBlock ?? toBlock,
-        scannedToBlock: toBlock,
-        warning: null as string | null,
-      };
+  // Converte logs brutos em itens tipados da timeline (com variantes simples + técnicas)
+  const buildTimelineItems = useCallback(
+    (rawLogs: Log<bigint, number, false>[]): TimelineEventItem[] => {
+      const parsed = parseEventLogs({
+        abi: PROTOCOL_COMBINED_ABI,
+        logs: rawLogs,
+        strict: false,
+      });
 
-      // Lote 1 sequencial (inclui AutoPauseTriggered mantendo 2 lotes no total — AUD7-05)
-      const [blockedRes, settledRes, upgradedRes, autoPauseRes] = await Promise.all([
-        fetchLogsPaginated({
-          client: publicClient,
-          address: contracts.complianceEngine,
-          event: EV_TRANSFER_ATTEMPT_BLOCKED,
-          fromBlock: deployedBlock,
-          toBlock,
-          chunkSize: 5_000n,
-          maxChunks: 6,
-        }),
-        fetchLogsPaginated({
-          client: publicClient,
-          address: contracts.secondaryMarket,
-          event: EV_OFFER_SETTLED,
-          fromBlock: deployedBlock,
-          toBlock,
-          chunkSize: 5_000n,
-          maxChunks: 6,
-        }),
-        fetchLogsPaginated({
-          client: publicClient,
-          address: contracts.eurt,
-          event: EV_ENGINE_UPGRADED,
-          fromBlock: deployedBlock,
-          toBlock,
-          chunkSize: 5_000n,
-          maxChunks: 6,
-        }),
-        reserveAddr
-          ? fetchLogsPaginated({
-              client: publicClient,
-              address: reserveAddr,
-              event: EV_AUTO_PAUSE_TRIGGERED,
-              fromBlock: deployedBlock,
-              toBlock,
-              chunkSize: 5_000n,
-              maxChunks: 6,
-            })
-          : Promise.resolve(emptyLogs),
-      ]);
-
-      // Lote 2 sequencial (inclui ReserveAttested)
-      const [revokedRes, updatedRes, reserveAttestedRes] = await Promise.all([
-        fetchLogsPaginated({
-          client: publicClient,
-          address: contracts.identityRegistry,
-          event: EV_IDENTITY_REVOKED,
-          fromBlock: deployedBlock,
-          toBlock,
-          chunkSize: 5_000n,
-          maxChunks: 6,
-        }),
-        fetchLogsPaginated({
-          client: publicClient,
-          address: contracts.identityRegistry,
-          event: EV_IDENTITY_UPDATED,
-          fromBlock: deployedBlock,
-          toBlock,
-          chunkSize: 5_000n,
-          maxChunks: 6,
-        }),
-        reserveAddr
-          ? fetchLogsPaginated({
-              client: publicClient,
-              address: reserveAddr,
-              event: EV_RESERVE_ATTESTED,
-              fromBlock: deployedBlock,
-              toBlock,
-              chunkSize: 5_000n,
-              maxChunks: 6,
-            })
-          : Promise.resolve(emptyLogs),
-      ]);
-
-      const fmtAddr = (addr: Address) => {
+      const fmtAddr = (addr: Address, technical: boolean) => {
+        if (addr.toLowerCase() === zeroAddress) {
+          return technical ? "Emissão (0x0000...0000)" : "Emissão Primária";
+        }
         const d = resolveWalletDisplay(addr, demoWallets, {
           deployer: deployment.deployer,
           feeCollector: deployment.feeCollector,
           secondaryMarket: contracts.secondaryMarket,
         });
+        if (!technical) {
+          return d.tag ?? "Carteira externa";
+        }
         return d.tag ? `${d.tag} (${d.short})` : d.short;
       };
 
       const items: TimelineEventItem[] = [];
 
-      for (const log of autoPauseRes.logs) {
-        const sym = resolveTokenSymbolByAddress(log.args.token);
-        const reasonNum = Number(log.args.reason);
-        const reasonLabel =
-          AUTO_PAUSE_REASON_LABELS[reasonNum] ?? `Código #${reasonNum}`;
-        items.push({
-          id: `autopause-${log.transactionHash}-${log.logIndex}`,
-          blockNumber: log.blockNumber,
-          logIndex: log.logIndex,
-          txHash: log.transactionHash,
-          timestamp: log.args.timestamp,
-          category: "AUTOPAUSE",
-          badge: `AutoPauseTriggered · ${sym}`,
-          badgeCls: "vault-btn-danger",
-          title: `Pausa automática acionada em ${sym} (${reasonLabel})`,
-          detail: `Oferta: ${formatTokenAmount(log.args.currentSupply)} ${sym} · Lastro: ${formatTokenAmount(log.args.attestedReserve)} ${sym} · Disparado por: ${fmtAddr(log.args.triggeredBy)}`,
-        });
+      for (const ev of parsed) {
+        const blockNumber = ev.blockNumber ?? 0n;
+        const logIndex = ev.logIndex ?? 0;
+        const txHash = (ev.transactionHash ?? "0x") as Hash;
+        const args = ev.args as Record<string, unknown>;
+        const ts =
+          typeof args.timestamp === "bigint" ? args.timestamp : 0n;
+
+        if (ev.eventName === "AutoPauseTriggered") {
+          const token = args.token as Address;
+          const sym = resolveTokenSymbolByAddress(token);
+          const reasonNum = Number(args.reason ?? 0);
+          const rLabel =
+            AUTO_PAUSE_REASON_LABELS[reasonNum] ?? {
+              simple: `Motivo #${reasonNum}`,
+              technical: `Código #${reasonNum}`,
+            };
+          const supply = args.currentSupply as bigint;
+          const reserveAmt = args.attestedReserve as bigint;
+          const triggeredBy = args.triggeredBy as Address;
+
+          items.push({
+            id: `autopause-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Pausa Automática · ${sym}`,
+            badgeTechnical: `AutoPauseTriggered · ${sym}`,
+            badgeCls: "vault-btn-danger",
+            titleSimple: `Pausa automática acionada em ${sym} (${rLabel.simple})`,
+            titleTechnical: `Pausa automática acionada em ${sym} (${rLabel.technical})`,
+            detailSimple: `Oferta: ${formatTokenAmount(supply)} ${sym} · Lastro: ${formatTokenAmount(reserveAmt)} ${sym} · Acionado por: ${fmtAddr(triggeredBy, false)}`,
+            detailTechnical: `Oferta: ${formatTokenAmount(supply)} ${sym} · Lastro: ${formatTokenAmount(reserveAmt)} ${sym} · Disparado por: ${fmtAddr(triggeredBy, true)}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "ReserveAttested") {
+          const token = args.token as Address;
+          const sym = resolveTokenSymbolByAddress(token);
+          const attestedReserve = args.attestedReserve as bigint;
+          const validUntil = args.validUntil as bigint;
+          const auditor = args.auditor as Address;
+          const reportHash = args.reportHash as Hash;
+
+          items.push({
+            id: `reserve-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Atestação de Lastro · ${sym}`,
+            badgeTechnical: `ReserveAttested · ${sym}`,
+            badgeCls: "bg-bronze-soft text-bronze border border-bronze-border",
+            titleSimple: `Atestação de lastro publicada para ${sym}: ${formatTokenAmount(attestedReserve)} ${sym}`,
+            titleTechnical: `Atestação de lastro publicada para ${sym}: ${formatTokenAmount(attestedReserve)} ${sym}`,
+            detailSimple: `Validade até ${formatTimestampPtBr(validUntil)} · Auditor: ${fmtAddr(auditor, false)}`,
+            detailTechnical: `Validade até ${formatTimestampPtBr(validUntil)} · Hash: ${shortenHash(reportHash)} · Auditor: ${fmtAddr(auditor, true)}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "TransferAttemptBlocked") {
+          const from = args.from as Address;
+          const to = args.to as Address;
+          const amount = args.amount as bigint;
+          const mask = Number(args.failureMask ?? 0);
+          const primaryCode = Number(args.primaryCode ?? 0);
+          const codes = decodeFailureMask(mask);
+          const reasons = codes
+            .map((c) => COMPLIANCE_ERROR_CATALOG[c]?.titlePtBr ?? `Regra #${c}`)
+            .join(" + ");
+
+          items.push({
+            id: `blocked-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: "Bloqueio Auditado",
+            badgeTechnical: `TransferAttemptBlocked · ${toHexMask(mask)}`,
+            badgeCls:
+              "bg-danger-soft text-danger-text border border-danger-border",
+            titleSimple: `Tentativa bloqueada registrada: ${fmtAddr(from, false)} → ${fmtAddr(to, false)}`,
+            titleTechnical: `Tentativa bloqueada registrada: ${fmtAddr(from, true)} → ${fmtAddr(to, true)}`,
+            detailSimple: `Valor: ${formatTokenAmount(amount)} · Motivo: ${reasons || `Regra #${primaryCode}`}`,
+            detailTechnical: `Valor: ${formatTokenAmount(amount)} · Regras violadas: ${reasons || `Código #${primaryCode}`}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "OfferSettled") {
+          const offerId = args.offerId as bigint;
+          const seller = args.seller as Address;
+          const buyer = args.buyer as Address;
+          const baseAmount = args.baseAmount as bigint;
+          const grossPrice = args.grossPrice as bigint;
+          const sellerFee = args.sellerFee as bigint;
+          const buyerFee = args.buyerFee as bigint;
+
+          items.push({
+            id: `settled-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Liquidação DvP #${offerId.toString()}`,
+            badgeTechnical: `OfferSettled · DvP #${offerId.toString()}`,
+            badgeCls:
+              "bg-success-soft text-success-text border border-success-border",
+            titleSimple: `Liquidação atômica DvP: ${fmtAddr(seller, false)} ↔ ${fmtAddr(buyer, false)}`,
+            titleTechnical: `Liquidação Atômica DvP: ${fmtAddr(seller, true)} ↔ ${fmtAddr(buyer, true)}`,
+            detailSimple: `${formatTokenAmount(baseAmount)} EURt por ${formatTokenAmount(grossPrice)} USDt (taxas: ${formatTokenAmount(sellerFee + buyerFee)} USDt)`,
+            detailTechnical: `${formatTokenAmount(baseAmount)} EURt por ${formatTokenAmount(grossPrice)} USDt (taxas: ${formatTokenAmount(sellerFee + buyerFee)} USDt)`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "OfferCreated") {
+          const offerId = args.offerId as bigint;
+          const seller = args.seller as Address;
+          const baseToken = args.baseToken as Address;
+          const quoteToken = args.quoteToken as Address;
+          const baseAmount = args.baseAmount as bigint;
+          const minPrice = args.minPrice as bigint;
+          const baseSym = resolveTokenSymbolByAddress(baseToken);
+          const quoteSym = resolveTokenSymbolByAddress(quoteToken);
+
+          items.push({
+            id: `offer-created-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Oferta #${offerId.toString()}`,
+            badgeTechnical: `OfferCreated #${offerId.toString()}`,
+            badgeCls: "bg-gold-soft text-gold border border-gold-border",
+            titleSimple: `Nova oferta publicada por ${fmtAddr(seller, false)}`,
+            titleTechnical: `Oferta #${offerId.toString()} criada por ${fmtAddr(seller, true)}`,
+            detailSimple: `Lote: ${formatTokenAmount(baseAmount)} ${baseSym} · Preço mínimo: ${formatTokenAmount(minPrice)} ${quoteSym}`,
+            detailTechnical: `Lote: ${formatTokenAmount(baseAmount)} ${baseSym} · Mínimo: ${formatTokenAmount(minPrice)} ${quoteSym}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "BidSubmitted") {
+          const bidId = args.bidId as bigint;
+          const offerId = args.offerId as bigint;
+          const buyer = args.buyer as Address;
+          const grossPrice = args.grossPrice as bigint;
+
+          items.push({
+            id: `bid-submitted-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Proposta #${bidId.toString()}`,
+            badgeTechnical: `BidSubmitted #${bidId.toString()}`,
+            badgeCls: "bg-gold-soft text-gold border border-gold-border",
+            titleSimple: `Proposta enviada por ${fmtAddr(buyer, false)} para Oferta #${offerId.toString()}`,
+            titleTechnical: `Bid #${bidId.toString()} enviado por ${fmtAddr(buyer, true)} na Oferta #${offerId.toString()}`,
+            detailSimple: `Valor proposto: ${formatTokenAmount(grossPrice)} USDt (em custódia)`,
+            detailTechnical: `grossPrice: ${formatTokenAmount(grossPrice)} USDt`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "OfferCancelled") {
+          const offerId = args.offerId as bigint;
+          const seller = args.seller as Address;
+          items.push({
+            id: `offer-cancelled-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Oferta Cancelada #${offerId.toString()}`,
+            badgeTechnical: `OfferCancelled #${offerId.toString()}`,
+            badgeCls: "bg-elevated text-ink-secondary border border-subtle",
+            titleSimple: `Oferta #${offerId.toString()} cancelada por ${fmtAddr(seller, false)}`,
+            titleTechnical: `Oferta #${offerId.toString()} cancelada por ${fmtAddr(seller, true)}`,
+            detailSimple: "Saldo devolvido da custódia ao vendedor.",
+            detailTechnical: "Escrow liberado ao vendedor.",
+          });
+          continue;
+        }
+
+        if (ev.eventName === "IdentityRevoked") {
+          const wallet = args.wallet as Address;
+          const reason = String(args.reason ?? "");
+          const revokedBy = args.revokedBy as Address;
+
+          items.push({
+            id: `revoked-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: "Carteira Revogada",
+            badgeTechnical: "IdentityRevoked",
+            badgeCls:
+              "bg-danger-soft text-danger-text border border-danger-border",
+            titleSimple: `Carteira revogada: ${fmtAddr(wallet, false)}`,
+            titleTechnical: `Carteira revogada: ${fmtAddr(wallet, true)}`,
+            detailSimple: `Ação executada por ${fmtAddr(revokedBy, false)}`,
+            detailTechnical: `Motivo técnico: ${reason} · Por: ${fmtAddr(revokedBy, true)}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "IdentityUpdated") {
+          const wallet = args.wallet as Address;
+          const jurisdiction = Number(args.jurisdiction ?? 0);
+          const kycExpiresAt = args.kycExpiresAt as bigint;
+
+          items.push({
+            id: `updated-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: "Cadastro KYC Atualizado",
+            badgeTechnical: "IdentityUpdated",
+            badgeCls: "bg-gold-soft text-gold border border-gold-border",
+            titleSimple: `Cadastro de conformidade atualizado: ${fmtAddr(wallet, false)}`,
+            titleTechnical: `Identidade técnica atualizada: ${fmtAddr(wallet, true)}`,
+            detailSimple: `Jurisdição: ${formatJurisdictionLabel(jurisdiction).replace(/\s*\(ISO\s*\d+\)/gi, "")} · Validade KYC até ${formatTimestampPtBr(kycExpiresAt)}`,
+            detailTechnical: `Jurisdição: ${formatJurisdictionLabel(jurisdiction)} · KYC até ${formatTimestampPtBr(kycExpiresAt)}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "ComplianceEngineUpgraded") {
+          const version = args.version as bigint;
+          const reason = String(args.reason ?? "");
+          const newEngine = args.newEngine as Address;
+
+          items.push({
+            id: `upgraded-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: `Motor v${version.toString()}`,
+            badgeTechnical: `ComplianceEngineUpgraded v${version.toString()}`,
+            badgeCls: "bg-bronze-soft text-bronze border border-bronze-border",
+            titleSimple: `Motor de Compliance atualizado para v${version.toString()}`,
+            titleTechnical: `Motor de Compliance atualizado para v${version.toString()}`,
+            detailSimple: `Motivo: ${reason}`,
+            detailTechnical: `Motivo: ${reason} · Novo motor: ${shortenAddress(newEngine)}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "Paused" || ev.eventName === "Unpaused") {
+          const sym = resolveTokenSymbolByAddress(ev.address);
+          const account = args.account as Address;
+          const isPause = ev.eventName === "Paused";
+
+          items.push({
+            id: `${ev.eventName.toLowerCase()}-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: isPause ? `Pausa · ${sym}` : `Retomada · ${sym}`,
+            badgeTechnical: `${ev.eventName} · ${sym}`,
+            badgeCls: isPause
+              ? "bg-danger-soft text-danger-text border border-danger-border"
+              : "bg-success-soft text-success-text border border-success-border",
+            titleSimple: isPause
+              ? `Movimentações de ${sym} pausadas`
+              : `Movimentações de ${sym} retomadas`,
+            titleTechnical: isPause
+              ? `Token ${sym} pausado on-chain`
+              : `Token ${sym} despausado on-chain`,
+            detailSimple: `Executado por: ${fmtAddr(account, false)}`,
+            detailTechnical: `Executado por: ${fmtAddr(account, true)}`,
+          });
+          continue;
+        }
+
+        if (ev.eventName === "Transfer") {
+          const from = args.from as Address;
+          const to = args.to as Address;
+          const value = args.value as bigint;
+          const sym = resolveTokenSymbolByAddress(ev.address);
+          const isMint = from.toLowerCase() === zeroAddress;
+          const isBurn = to.toLowerCase() === zeroAddress;
+
+          items.push({
+            id: `transfer-${txHash}-${logIndex}`,
+            blockNumber,
+            logIndex,
+            txHash,
+            timestamp: ts,
+            badgeSimple: isMint
+              ? `Emissão · ${sym}`
+              : isBurn
+                ? `Resgate · ${sym}`
+                : `Transferência · ${sym}`,
+            badgeTechnical: `Transfer · ${sym}`,
+            badgeCls: isMint
+              ? "bg-bronze-soft text-bronze border border-bronze-border"
+              : "bg-success-soft text-success-text border border-success-border",
+            titleSimple: isMint
+              ? `Emissão de ${formatTokenAmount(value)} ${sym} para ${fmtAddr(to, false)}`
+              : `Transferência de ${formatTokenAmount(value)} ${sym}: ${fmtAddr(from, false)} → ${fmtAddr(to, false)}`,
+            titleTechnical: isMint
+              ? `Mint de ${formatTokenAmount(value)} ${sym} → ${fmtAddr(to, true)}`
+              : `Transferência de ${formatTokenAmount(value)} ${sym}: ${fmtAddr(from, true)} → ${fmtAddr(to, true)}`,
+            detailSimple: isMint
+              ? "Emissão primária validada pelas regras de compliance."
+              : "Transferência aprovada e liquidada com compliance válido.",
+            detailTechnical: `Ativo: ${sym} (${shortenAddress(ev.address)}) · Valor: ${formatTokenAmount(value)} ${sym}`,
+          });
+        }
       }
 
-      for (const log of reserveAttestedRes.logs) {
-        const sym = resolveTokenSymbolByAddress(log.args.token);
-        items.push({
-          id: `reserve-${log.transactionHash}-${log.logIndex}`,
-          blockNumber: log.blockNumber,
-          logIndex: log.logIndex,
-          txHash: log.transactionHash,
-          timestamp: log.args.timestamp,
-          category: "RESERVE",
-          badge: `ReserveAttested · ${sym}`,
-          badgeCls: "bg-bronze-soft text-bronze border border-bronze-border",
-          title: `Atestação de lastro publicada para ${sym}: ${formatTokenAmount(log.args.attestedReserve)} ${sym}`,
-          detail: `Validade até ${formatTimestampPtBr(log.args.validUntil)} · Hash: ${shortenHash(log.args.reportHash)} · Auditor: ${fmtAddr(log.args.auditor)}`,
-        });
+      // Deduplica e ordena do mais recente para o mais antigo
+      const seen = new Set<string>();
+      const unique: TimelineEventItem[] = [];
+      for (const item of items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          unique.push(item);
+        }
       }
-
-      for (const log of blockedRes.logs) {
-        const mask = Number(log.args.failureMask);
-        const codes = decodeFailureMask(mask);
-        const reasons = codes
-          .map((c) => COMPLIANCE_ERROR_CATALOG[c]?.titlePtBr ?? `#${c}`)
-          .join(" + ");
-        items.push({
-          id: `blocked-${log.transactionHash}-${log.logIndex}`,
-          blockNumber: log.blockNumber,
-          logIndex: log.logIndex,
-          txHash: log.transactionHash,
-          timestamp: log.args.timestamp,
-          category: "BLOCK",
-          badge: `TransferAttemptBlocked · ${toHexMask(mask)}`,
-          badgeCls: "bg-danger-soft text-danger-text border border-danger-border",
-          title: `Tentativa bloqueada registrada: ${fmtAddr(log.args.from)} → ${fmtAddr(log.args.to)}`,
-          detail: `Valor: ${formatTokenAmount(log.args.amount)} · Regras violadas: ${reasons || `Código #${log.args.primaryCode}`}`,
-        });
-      }
-
-      for (const log of settledRes.logs) {
-        items.push({
-          id: `settled-${log.transactionHash}-${log.logIndex}`,
-          blockNumber: log.blockNumber,
-          logIndex: log.logIndex,
-          txHash: log.transactionHash,
-          timestamp: log.args.timestamp,
-          category: "SETTLEMENT",
-          badge: `OfferSettled · DvP #${log.args.offerId.toString()}`,
-          badgeCls: "bg-success-soft text-success-text border border-success-border",
-          title: `Liquidação Atômica DvP: ${fmtAddr(log.args.seller)} ↔ ${fmtAddr(log.args.buyer)}`,
-          detail: `${formatTokenAmount(log.args.baseAmount)} EURt por ${formatTokenAmount(log.args.grossPrice)} USDt (taxas: ${formatTokenAmount(log.args.sellerFee + log.args.buyerFee)} USDt)`,
-        });
-      }
-
-      for (const log of revokedRes.logs) {
-        items.push({
-          id: `revoked-${log.transactionHash}-${log.logIndex}`,
-          blockNumber: log.blockNumber,
-          logIndex: log.logIndex,
-          txHash: log.transactionHash,
-          timestamp: log.args.timestamp,
-          category: "REVOCATION",
-          badge: "IdentityRevoked",
-          badgeCls: "bg-danger-soft text-danger-text border border-danger-border",
-          title: `Carteira revogada: ${fmtAddr(log.args.wallet)}`,
-          detail: `Motivo técnico: ${log.args.reason} · Por: ${fmtAddr(log.args.revokedBy)}`,
-        });
-      }
-
-      for (const log of updatedRes.logs) {
-        items.push({
-          id: `updated-${log.transactionHash}-${log.logIndex}`,
-          blockNumber: log.blockNumber,
-          logIndex: log.logIndex,
-          txHash: log.transactionHash,
-          timestamp: log.args.timestamp,
-          category: "IDENTITY",
-          badge: "IdentityUpdated",
-          badgeCls: "bg-gold-soft text-gold border border-gold-border",
-          title: `Identidade técnica atualizada: ${fmtAddr(log.args.wallet)}`,
-          detail: `Jurisdição: ${formatJurisdictionLabel(Number(log.args.jurisdiction))} · KYC até ${formatTimestampPtBr(log.args.kycExpiresAt)}`,
-        });
-      }
-
-      for (const log of upgradedRes.logs) {
-        items.push({
-          id: `upgraded-${log.transactionHash}-${log.logIndex}`,
-          blockNumber: log.blockNumber,
-          logIndex: log.logIndex,
-          txHash: log.transactionHash,
-          timestamp: log.args.timestamp,
-          category: "UPGRADE",
-          badge: `ComplianceEngineUpgraded v${log.args.version.toString()}`,
-          badgeCls: "bg-bronze-soft text-bronze border border-bronze-border",
-          title: `Motor de Compliance atualizado para v${log.args.version.toString()}`,
-          detail: `Motivo: ${log.args.reason} · Novo motor: ${shortenAddress(log.args.newEngine)}`,
-        });
-      }
-
-      items.sort((a, b) => {
+      unique.sort((a, b) => {
         if (a.blockNumber !== b.blockNumber) {
           return a.blockNumber > b.blockNumber ? -1 : 1;
         }
         return b.logIndex - a.logIndex;
       });
-
-      const warnings = [
-        blockedRes.warning,
-        settledRes.warning,
-        revokedRes.warning,
-        updatedRes.warning,
-        upgradedRes.warning,
-        autoPauseRes.warning,
-        reserveAttestedRes.warning,
-      ].filter((w): w is string => Boolean(w));
-
-      const effectiveFromBlocks = [
-        blockedRes.scannedFromBlock,
-        settledRes.scannedFromBlock,
-        revokedRes.scannedFromBlock,
-        updatedRes.scannedFromBlock,
-        upgradedRes.scannedFromBlock,
-        autoPauseRes.scannedFromBlock,
-        reserveAttestedRes.scannedFromBlock,
-      ];
-      const scannedFromBlock = effectiveFromBlocks.reduce((min, cur) =>
-        cur < min ? cur : min,
-      );
-
-      return {
-        items: items.slice(0, 40),
-        scannedFromBlock,
-        scannedToBlock: toBlock,
-        warning: warnings[0] ?? null,
-      };
+      return unique;
     },
-  });
+    [
+      contracts.secondaryMarket,
+      demoWallets,
+      deployment.deployer,
+      deployment.feeCollector,
+      resolveTokenSymbolByAddress,
+    ],
+  );
+
+  const combinedRawLogs = (() => {
+    const base = eventsQuery.data?.logs ?? [];
+    if (extraLogs.length === 0) return base;
+    return [...base, ...extraLogs];
+  })();
+
+  const timelineItems = buildTimelineItems(combinedRawLogs);
+  const visibleTimelineItems = timelineItems.slice(0, visibleLimit);
+  const hasMoreToShowLocally = timelineItems.length > visibleLimit;
+  const effectiveCursor = loadMoreCursor ?? eventsQuery.data?.nextBeforeBlock ?? null;
+  const canLoadOlderBlocks =
+    (hasMoreOverride ?? eventsQuery.data?.hasMoreHistory ?? false) &&
+    effectiveCursor !== null;
+
+  const handleLoadMoreEvents = async () => {
+    if (hasMoreToShowLocally) {
+      setVisibleLimit((prev) => prev + 30);
+      return;
+    }
+    if (!publicClient || !canLoadOlderBlocks || effectiveCursor === null) return;
+
+    setIsLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const older = await fetchProtocolRawLogsPaginated({
+        client: publicClient,
+        addresses: protocolAddresses,
+        deployedBlock,
+        toBlock: effectiveCursor,
+        chunkSize: 10_000n,
+        maxChunks: 5,
+        includeGenesisWindow: false,
+      });
+      setExtraLogs((prev) => [...prev, ...older.logs]);
+      setLoadMoreCursor(older.nextBeforeBlock);
+      setHasMoreOverride(older.hasMoreHistory);
+      setVisibleLimit((prev) => prev + 30);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Erro ao carregar mais eventos.";
+      setLoadMoreError(msg);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   if (!isDeployed) {
     return (
@@ -638,9 +830,12 @@ export function AuditAndProofsTab({
     isSandboxReady || (isWalletReady && Boolean(reserve?.walletIsGovernance));
   const canRunWatchdog = isSandboxReady || isWalletReady;
 
-  const refreshAll = async () => {
+  const refreshReserveAndFeed = async () => {
+    // Atualiza imediatamente o painel de lastro/pausa antes de liberar o botão
+    await governanceQuery.refetch();
     onRefreshGlobal();
-    await Promise.all([governanceQuery.refetch(), eventsQuery.refetch()]);
+    // Atualiza o feed de eventos em segundo plano sem travar os botões
+    void eventsQuery.refetch();
   };
 
   const handlePublishPreset = async (preset: ReservePreset) => {
@@ -686,7 +881,11 @@ export function AuditAndProofsTab({
               ? (supply * 95n) / 100n
               : supply;
         const tag =
-          preset === "HEALTHY_120" ? "120" : preset === "DEFICIT_95" ? "95" : "100";
+          preset === "HEALTHY_120"
+            ? "120"
+            : preset === "DEFICIT_95"
+              ? "95"
+              : "100";
         const reportHash = keccak256(
           stringToHex(
             `WALLET_ATTEST_${tag}_${selectedToken.toUpperCase()}_${block.number.toString()}`,
@@ -706,13 +905,13 @@ export function AuditAndProofsTab({
           title: titles[preset],
           message:
             preset === "DEFICIT_95"
-              ? `Atestação de déficit publicada on-chain pela carteira conectada. A pausa automática foi acionada em ${selectedToken}.`
-              : `Atestação saudável publicada on-chain. Reatestar não despausa automaticamente; use o botão de governança manual se ${selectedToken} estiver pausado.`,
+              ? `Atestação de déficit publicada pela carteira conectada. A pausa automática foi acionada em ${selectedToken}.`
+              : `Atestação saudável publicada. Reatestar não despausa automaticamente; use o botão de despausa manual se ${selectedToken} estiver pausado.`,
           txHash,
           explorerUrl: getExplorerTxUrl(chainId, txHash),
         });
       }
-      await refreshAll();
+      await refreshReserveAndFeed();
     } catch (err) {
       const decoded = decodeProtocolError(err, { tokenSymbol: selectedToken });
       setFeedback({
@@ -745,7 +944,7 @@ export function AuditAndProofsTab({
           kind: res.ok ? "success" : "error",
           title: res.ok
             ? `${selectedToken} despausado manualmente pela governança`
-            : "Falha ao despausar token",
+            : "Falha ao despausar ativo",
           message: res.message,
           txHash: res.txHash,
           explorerUrl: res.explorerUrl,
@@ -768,7 +967,7 @@ export function AuditAndProofsTab({
           explorerUrl: getExplorerTxUrl(chainId, txHash),
         });
       }
-      await refreshAll();
+      await refreshReserveAndFeed();
     } catch (err) {
       const decoded = decodeProtocolError(err, { tokenSymbol: selectedToken });
       setFeedback({
@@ -799,7 +998,7 @@ export function AuditAndProofsTab({
         setFeedback({
           kind: res.ok ? "success" : "error",
           title: res.ok
-            ? `Watchdog executado (${sandboxPersona}) em ${selectedToken}`
+            ? `Verificação de lastro (Watchdog) concluída em ${selectedToken}`
             : "Falha ao executar watchdog",
           message: res.message,
           txHash: res.txHash,
@@ -818,14 +1017,14 @@ export function AuditAndProofsTab({
         await publicClient.waitForTransactionReceipt({ hash: txHash });
         setFeedback({
           kind: "success",
-          title: `Watchdog permissionless executado em ${selectedToken}`,
+          title: `Watchdog executado em ${selectedToken}`,
           message:
-            "Chamada checkAndEnforceReserve confirmada on-chain pela carteira conectada.",
+            "Verificação de reservas confirmada na rede pela carteira conectada.",
           txHash,
           explorerUrl: getExplorerTxUrl(chainId, txHash),
         });
       }
-      await refreshAll();
+      await refreshReserveAndFeed();
     } catch (err) {
       const decoded = decodeProtocolError(err, { tokenSymbol: selectedToken });
       setFeedback({
@@ -850,14 +1049,46 @@ export function AuditAndProofsTab({
     }
   };
 
-  const contractEntries: { label: string; address: Address | null }[] = [
-    { label: "IdentityRegistry", address: contracts.identityRegistry },
-    { label: "ComplianceEngine", address: contracts.complianceEngine },
-    { label: "EURt (RegulatedToken)", address: contracts.eurt },
-    { label: "USDt (RegulatedToken)", address: contracts.usdt },
-    { label: "GBPt (RegulatedToken)", address: contracts.gbpt },
-    { label: "SecondaryMarket", address: contracts.secondaryMarket },
-    { label: "ReserveAttestation", address: reserveAddr ?? null },
+  const contractEntries: {
+    labelSimple: string;
+    labelTechnical: string;
+    address: Address | null;
+  }[] = [
+    {
+      labelSimple: "Registro de Identidades (KYC)",
+      labelTechnical: "IdentityRegistry",
+      address: contracts.identityRegistry,
+    },
+    {
+      labelSimple: "Motor de Compliance",
+      labelTechnical: "ComplianceEngine",
+      address: contracts.complianceEngine,
+    },
+    {
+      labelSimple: "Euro Tokenizado (EURt)",
+      labelTechnical: "EURt (RegulatedToken)",
+      address: contracts.eurt,
+    },
+    {
+      labelSimple: "Dólar Tokenizado (USDt)",
+      labelTechnical: "USDt (RegulatedToken)",
+      address: contracts.usdt,
+    },
+    {
+      labelSimple: "Libra Tokenizada (GBPt)",
+      labelTechnical: "GBPt (RegulatedToken)",
+      address: contracts.gbpt,
+    },
+    {
+      labelSimple: "Mercado Secundário (DvP)",
+      labelTechnical: "SecondaryMarket",
+      address: contracts.secondaryMarket,
+    },
+    {
+      labelSimple: "Módulo de Prova de Lastro",
+      labelTechnical: "ReserveAttestation",
+      address: reserveAddr ?? null,
+    },
   ];
 
   // Determina badge e paleta de saúde do lastro
@@ -865,7 +1096,7 @@ export function AuditAndProofsTab({
     ? formatCoveragePctPtBr(reserve.attestedReserve, reserve.currentSupply)
     : { pctNumber: 0, label: "0,00%" };
 
-  let healthBadgeText = "PRONTO (FASE 8)";
+  let healthBadgeText = "PRONTO";
   let healthBadgeCls = "bg-gold-soft text-gold border border-gold-border";
   let barFillCls = "bg-success";
   if (reserveConnected && reserve) {
@@ -876,15 +1107,17 @@ export function AuditAndProofsTab({
 
     if (reserve.healthy && !reserve.tokenPaused) {
       healthBadgeText = validLabel;
-      healthBadgeCls = "bg-success-soft text-success-text border border-success-border";
+      healthBadgeCls =
+        "bg-success-soft text-success-text border border-success-border";
       barFillCls = "bg-success";
     } else if (reserve.healthy && reserve.tokenPaused) {
-      healthBadgeText = `${validLabel} · PAUSADO (AGUARDA UNPAUSE MANUAL)`;
-      healthBadgeCls = "bg-warning-soft text-warning-text border border-warning-border";
+      healthBadgeText = `${validLabel} · PAUSADO (AGUARDA RETOMADA MANUAL)`;
+      healthBadgeCls =
+        "bg-warning-soft text-warning-text border border-warning-border";
       barFillCls = "bg-success";
     } else if (reserve.reason === 1) {
       healthBadgeText = reserve.tokenPaused
-        ? "DÉFICIT — TOKEN PAUSADO AUTOMATICAMENTE"
+        ? "DÉFICIT — ATIVO PAUSADO AUTOMATICAMENTE"
         : "DÉFICIT DETECTADO (AUTO-PAUSA INATIVA)";
       healthBadgeCls = "vault-btn-danger";
       barFillCls = "bg-danger";
@@ -899,90 +1132,118 @@ export function AuditAndProofsTab({
     }
   }
 
-  // Largura visual da barra (escala 0..125% mapeada para 0..100% da barra, com marca fixa em 100% = 80% da largura)
-  const barWidthPct = Math.max(0, Math.min(100, (coverage.pctNumber / 125) * 100));
+  // Largura visual da barra (escala 0..125% mapeada para 0..100% da barra, marca 100% em 80%)
+  const barWidthPct = Math.max(
+    0,
+    Math.min(100, (coverage.pctNumber / 125) * 100),
+  );
 
   return (
     <div className="space-y-6">
       {/* ===================================================================== */}
-      {/* 1. GOVERNANÇA & CONTRATOS VERIFICADOS + PROVA DE LASTRO (FASE 8)      */}
+      {/* 1. GOVERNANÇA & CONTRATOS VERIFICADOS + PROVA DE LASTRO               */}
       {/* ===================================================================== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Card de Governança e Contratos */}
         <section className="lg:col-span-6 vault-card rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div>
-              <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
-                Governança &amp; Contratos Verificados
+              <h2 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+                Governança &amp; Módulos do Protocolo
               </h2>
-              <p className="text-xs text-ink-secondary mt-0.5">
-                Parâmetros lidos ao vivo da rede · Bloco de deploy:{" "}
-                <span className="font-mono font-semibold text-ink">
-                  {deployedBlock !== null
-                    ? `#${deployedBlock.toLocaleString("pt-BR")}`
-                    : "—"}
-                </span>
+              <p className="text-sm text-ink-secondary mt-0.5">
+                {advancedData ? (
+                  <>
+                    Parâmetros lidos ao vivo da rede · Bloco de deploy:{" "}
+                    <span className="font-mono font-semibold text-ink">
+                      {deployedBlock !== null
+                        ? `#${deployedBlock.toLocaleString("pt-BR")}`
+                        : "—"}
+                    </span>
+                  </>
+                ) : (
+                  "Parâmetros de governança e módulos regulatórios verificados ao vivo"
+                )}
               </p>
             </div>
-            <span className="rounded-full bg-gold-soft border border-gold-border px-2.5 py-0.5 font-mono text-[11px] font-semibold text-gold">
-              engineVersion: v{gov?.engineVersion?.toString() ?? "1"}
-            </span>
+            {advancedData && (
+              <span className="rounded-full bg-gold-soft border border-gold-border px-3 py-1 font-mono text-xs font-semibold text-gold">
+                engineVersion: v{gov?.engineVersion?.toString() ?? "1"}
+              </span>
+            )}
           </div>
 
           {/* KPIs de Governança */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="vault-card-elevated rounded-xl p-3.5">
-              <div className="text-[11px] text-ink-secondary">Teto de Concentração</div>
-              <div className="mt-1 font-mono font-bold text-ink">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <div className="vault-card-elevated rounded-xl p-4">
+              <div className="text-xs text-ink-secondary">
+                Teto de Concentração
+              </div>
+              <div className="mt-1 font-mono text-base font-bold text-ink">
                 {formatBpsPercentPtBr(gov?.maxConcentrationBps ?? 2000)}
               </div>
             </div>
-            <div className="vault-card-elevated rounded-xl p-3.5">
-              <div className="text-[11px] text-ink-secondary">Taxas Mercado (V / C / P)</div>
-              <div className="mt-1 font-mono font-bold text-ink">
+            <div className="vault-card-elevated rounded-xl p-4">
+              <div className="text-xs text-ink-secondary">
+                Taxas Mercado (V / C / P)
+              </div>
+              <div className="mt-1 font-mono text-base font-bold text-ink">
                 {gov
-                  ? `${gov.feeConfig.sellerFeeBps} / ${gov.feeConfig.buyerFeeBps} / ${gov.feeConfig.primaryFeeBps} bps`
-                  : "50 / 50 / 50 bps"}
+                  ? advancedData
+                    ? `${gov.feeConfig.sellerFeeBps} / ${gov.feeConfig.buyerFeeBps} / ${gov.feeConfig.primaryFeeBps} bps`
+                    : `${formatBpsPercentPtBr(gov.feeConfig.sellerFeeBps)} / ${formatBpsPercentPtBr(gov.feeConfig.buyerFeeBps)}`
+                  : advancedData
+                    ? "50 / 50 / 50 bps"
+                    : "0,50% / 0,50%"}
               </div>
             </div>
-            <div className="vault-card-elevated rounded-xl p-3.5">
-              <div className="text-[11px] text-ink-secondary">Supply EURt</div>
-              <div className="mt-1 font-mono font-bold text-ink">
+            <div className="vault-card-elevated rounded-xl p-4">
+              <div className="text-xs text-ink-secondary">Oferta EURt</div>
+              <div className="mt-1 font-mono text-base font-bold text-ink">
                 {formatTokenAmount(gov?.eurtTotalSupply)} EURt
               </div>
             </div>
           </div>
 
-          {/* Tabela de Endereços */}
-          <div className="divide-y divide-subtle rounded-xl border border-subtle overflow-hidden text-xs bg-elevated-soft/70">
+          {/* Tabela de Módulos / Contratos */}
+          <div className="divide-y divide-subtle rounded-xl border border-subtle overflow-hidden text-sm bg-elevated-soft/70">
             {contractEntries.map((item) => {
               const url = item.address
                 ? getExplorerAddressUrl(chainId, item.address)
                 : null;
               return (
                 <div
-                  key={item.label}
-                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 hover:bg-surface-solid/60 transition-colors"
+                  key={item.labelTechnical}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-surface-solid/60 transition-colors"
                 >
                   <span className="font-semibold text-ink">
-                    {item.label}
+                    {advancedData ? item.labelTechnical : item.labelSimple}
                   </span>
                   {item.address ? (
-                    <div className="flex items-center gap-2 font-mono text-[11px]">
-                      <span className="text-ink-secondary break-all">{item.address}</span>
-                      {url && (
-                        <a
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-sans font-semibold text-gold hover:text-gold-hover hover:underline shrink-0"
-                        >
-                          Explorador ↗
-                        </a>
-                      )}
-                    </div>
+                    advancedData ? (
+                      <div className="flex items-center gap-2 font-mono text-xs">
+                        <span className="text-ink-secondary break-all">
+                          {item.address}
+                        </span>
+                        {url && (
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-sans font-semibold text-gold hover:text-gold-hover hover:underline shrink-0"
+                          >
+                            Explorador ↗
+                          </a>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-success-soft border border-success-border px-2.5 py-0.5 text-xs font-semibold text-success-text">
+                        <span className="h-1.5 w-1.5 rounded-full bg-success" />
+                        Verificado
+                      </span>
+                    )
                   ) : (
-                    <span className="text-[11px] text-ink-muted">
+                    <span className="text-xs text-ink-muted">
                       Não acoplado (opcional)
                     </span>
                   )}
@@ -992,27 +1253,49 @@ export function AuditAndProofsTab({
           </div>
         </section>
 
-        {/* Card Evoluído: Prova de Lastro (ReserveAttestation + Pausa Automática) */}
+        {/* Card Evoluído: Prova de Lastro + Pausa Automática */}
         <section className="lg:col-span-6 vault-card rounded-2xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
-                Prova de Lastro (<code className="font-mono text-sm">ReserveAttestation</code> + Pausa Automática)
+              <h2 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+                {advancedData ? (
+                  <>
+                    Prova de Lastro (
+                    <code className="font-mono text-base">
+                      ReserveAttestation
+                    </code>{" "}
+                    + Pausa Automática)
+                  </>
+                ) : (
+                  "Prova de Lastro & Pausa Automática"
+                )}
               </h2>
-              <p className="text-xs text-ink-secondary mt-0.5">
-                Leitura ao vivo via <code className="font-mono text-ink">getReserveHealth()</code> e{" "}
-                <code className="font-mono text-ink">getLatestAttestation()</code>
+              <p className="text-sm text-ink-secondary mt-0.5">
+                {advancedData ? (
+                  <>
+                    Leitura ao vivo via{" "}
+                    <code className="font-mono text-ink">
+                      getReserveHealth()
+                    </code>{" "}
+                    e{" "}
+                    <code className="font-mono text-ink">
+                      getLatestAttestation()
+                    </code>
+                  </>
+                ) : (
+                  "Monitoramento contínuo de cobertura de reservas com trava emergencial"
+                )}
               </p>
             </div>
 
             {/* Seletor EURt / USDt / GBPt */}
-            <div className="inline-flex rounded-lg border border-subtle bg-elevated-soft p-0.5 text-xs">
+            <div className="inline-flex rounded-xl border border-subtle bg-elevated-soft p-1 text-sm">
               {REGULATED_TOKENS.map((t) => (
                 <button
                   key={t.symbol}
                   type="button"
                   onClick={() => setSelectedToken(t.symbol)}
-                  className={`rounded-md px-2.5 py-1 font-mono font-semibold transition cursor-pointer ${
+                  className={`rounded-lg px-3.5 py-2 font-mono font-semibold transition cursor-pointer min-h-[38px] ${
                     selectedToken === t.symbol
                       ? "vault-btn-gold shadow-xs"
                       : "text-ink-secondary hover:text-ink"
@@ -1027,48 +1310,65 @@ export function AuditAndProofsTab({
           {/* Badge de Saúde */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span
-              className={`inline-flex items-center rounded-full px-3 py-1 text-[11px] font-bold tracking-wide ${healthBadgeCls}`}
+              className={`inline-flex items-center rounded-full px-3.5 py-1 text-xs font-bold tracking-wide ${healthBadgeCls}`}
             >
               {healthBadgeText}
             </span>
             {reserveConnected && reserve && (
-              <span className="text-[11px] font-medium text-ink-secondary">
+              <span className="text-xs sm:text-sm font-medium text-ink-secondary">
                 Auto-Pausa:{" "}
                 <strong
                   className={
-                    reserve.autoPauseEnabled ? "text-success-text" : "text-warning-text"
+                    reserve.autoPauseEnabled
+                      ? "text-success-text"
+                      : "text-warning-text"
                   }
                 >
                   {reserve.autoPauseEnabled ? "ATIVA" : "INATIVA"}
                 </strong>{" "}
-                · Relatório <span className="font-mono">#{reserve.reportCount.toString()}</span>
+                · Relatório{" "}
+                <span className="font-mono">
+                  #{reserve.reportCount.toString()}
+                </span>
               </span>
             )}
           </div>
 
-          {!reserveConnected ? (
-            <div className="rounded-xl border border-gold-border bg-gold-soft p-4 text-xs text-ink space-y-2">
+          {governanceQuery.isError ? (
+            <div className="rounded-xl border border-danger-border bg-danger-soft p-4 text-sm text-danger-text flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Não foi possível ler o estado atual do lastro na rede.
+              </span>
+              <button
+                type="button"
+                onClick={() => governanceQuery.refetch()}
+                className="vault-btn-secondary rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : !reserveConnected ? (
+            <div className="rounded-xl border border-gold-border bg-gold-soft p-4 text-sm text-ink space-y-2">
               <p className="font-semibold text-gold">
-                Pronto para acoplamento sem redeployment do núcleo (address(0))
+                Módulo de Prova de Lastro ainda não acoplado nesta rede
               </p>
               <p className="leading-relaxed text-ink-secondary">
-                O contrato <code className="font-mono text-ink">RegulatedToken</code> já expõe o gancho{" "}
-                <code className="font-mono text-ink">setReserveAttestation(address, reason)</code> validado via ERC-165.
-                Implante <code className="font-mono text-ink">ReserveAttestation</code> via{" "}
-                <code className="font-mono text-ink">DeployProtocol.s.sol</code> para habilitar bloqueio preventivo de <code className="font-mono text-ink">mint</code> e pausa automática em déficit ou expiração.
+                O protocolo suporta acoplamento posterior do módulo de Prova de
+                Lastro para bloqueio preventivo de emissão e pausa automática em
+                déficit ou expiração.
               </p>
             </div>
           ) : reserve ? (
-            <div className="space-y-4 text-xs">
+            <div className="space-y-4 text-sm">
               {/* Índice de Cobertura + Barra Comparativa Lastro vs. Oferta */}
-              <div className="vault-card-elevated rounded-xl p-4 space-y-3">
+              <div className="vault-card-elevated rounded-xl p-4 sm:p-5 space-y-3.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div>
-                    <div className="text-[11px] text-ink-secondary">
+                    <div className="text-xs text-ink-secondary">
                       Índice de Cobertura ({selectedToken})
                     </div>
                     <div
-                      className={`text-2xl font-mono font-bold mt-0.5 ${
+                      className={`text-3xl font-mono font-bold mt-0.5 ${
                         coverage.pctNumber >= 100
                           ? "text-success-text"
                           : "text-danger-text"
@@ -1077,24 +1377,26 @@ export function AuditAndProofsTab({
                       {coverage.label}
                     </div>
                   </div>
-                  <div className="text-right font-mono text-[11px] text-ink-secondary space-y-0.5">
+                  <div className="text-right font-mono text-xs sm:text-sm text-ink-secondary space-y-1">
                     <div>
                       Lastro:{" "}
                       <strong className="text-ink">
-                        {formatTokenAmount(reserve.attestedReserve)} {selectedToken}
+                        {formatTokenAmount(reserve.attestedReserve)}{" "}
+                        {selectedToken}
                       </strong>
                     </div>
                     <div>
                       Oferta Circulante:{" "}
                       <strong className="text-ink">
-                        {formatTokenAmount(reserve.currentSupply)} {selectedToken}
+                        {formatTokenAmount(reserve.currentSupply)}{" "}
+                        {selectedToken}
                       </strong>
                     </div>
                   </div>
                 </div>
 
                 {/* Barra comparativa (marca de 100% posicionada em 80% da barra -> escala 0..125%) */}
-                <div className="relative h-3 w-full overflow-hidden rounded-full bg-elevated border border-subtle">
+                <div className="relative h-3.5 w-full overflow-hidden rounded-full bg-elevated border border-subtle">
                   <div
                     className={`h-full transition-all duration-300 ${barFillCls}`}
                     style={{ width: `${barWidthPct}%` }}
@@ -1105,7 +1407,7 @@ export function AuditAndProofsTab({
                     style={{ left: "80%" }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-ink-muted font-mono">
+                <div className="flex items-center justify-between text-xs text-ink-muted font-mono">
                   <span>0%</span>
                   <span className="font-semibold text-ink-secondary">
                     100% (Lastro 1:1)
@@ -1116,23 +1418,25 @@ export function AuditAndProofsTab({
 
               {/* Metadados da Última Atestação (Zero PII) */}
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="vault-card-elevated rounded-xl p-3">
-                  <dt className="text-[11px] text-ink-secondary">
-                    Validade (America/Sao_Paulo)
+                <div className="vault-card-elevated rounded-xl p-3.5">
+                  <dt className="text-xs text-ink-secondary">
+                    Validade da Atestação
                   </dt>
-                  <dd className="font-mono font-semibold text-ink mt-1">
+                  <dd className="font-mono text-sm font-semibold text-ink mt-1">
                     {reserve.validUntil > 0n
                       ? formatTimestampPtBr(reserve.validUntil)
                       : "—"}
                   </dd>
                 </div>
-                <div className="vault-card-elevated rounded-xl p-3">
-                  <dt className="text-[11px] text-ink-secondary">
-                    Estado do Token ({selectedToken})
+                <div className="vault-card-elevated rounded-xl p-3.5">
+                  <dt className="text-xs text-ink-secondary">
+                    Estado do Ativo ({selectedToken})
                   </dt>
                   <dd
-                    className={`font-semibold mt-1 ${
-                      reserve.tokenPaused ? "text-danger-text" : "text-success-text"
+                    className={`text-sm font-semibold mt-1 ${
+                      reserve.tokenPaused
+                        ? "text-danger-text"
+                        : "text-success-text"
                     }`}
                   >
                     {reserve.tokenPaused
@@ -1140,84 +1444,100 @@ export function AuditAndProofsTab({
                       : "ATIVO (operações normais)"}
                   </dd>
                 </div>
-                <div className="vault-card-elevated rounded-xl p-3 sm:col-span-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-[11px] text-ink-secondary">
-                      Hash do Relatório Técnico (Zero PII) · Auditor
-                    </dt>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyReportHash(reserve.reportHash)}
-                      className="vault-btn-secondary rounded-md px-2.5 py-0.5 text-[10px] font-semibold cursor-pointer"
+                {advancedData && (
+                  <div className="vault-card-elevated rounded-xl p-3.5 sm:col-span-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-xs text-ink-secondary">
+                        Hash do Relatório Técnico (Zero PII) · Auditor
+                      </dt>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyReportHash(reserve.reportHash)}
+                        className="vault-btn-secondary rounded-md px-3 py-1 text-xs font-semibold cursor-pointer"
+                      >
+                        {copiedHash ? "Copiado ✓" : "Copiar hash"}
+                      </button>
+                    </div>
+                    <dd
+                      title={reserve.reportHash}
+                      className="font-mono text-xs text-ink mt-1.5 break-all"
                     >
-                      {copiedHash ? "Copiado ✓" : "Copiar hash"}
-                    </button>
+                      {shortenHash(reserve.reportHash)} · Auditor:{" "}
+                      {shortenAddress(reserve.auditor)}
+                    </dd>
                   </div>
-                  <dd
-                    title={reserve.reportHash}
-                    className="font-mono text-[11px] text-ink mt-1 break-all"
-                  >
-                    {shortenHash(reserve.reportHash)} · Auditor:{" "}
-                    {shortenAddress(reserve.auditor)}
-                  </dd>
-                </div>
+                )}
               </dl>
 
-              {/* Controles Interativos de Demonstração (Fase 8) */}
-              <div className="vault-card-elevated rounded-xl p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="font-semibold text-ink">
+              {/* Controles Interativos de Demonstração */}
+              <div className="vault-card-elevated rounded-xl p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-base font-semibold text-ink">
                     Controles de Prova de Lastro &amp; Watchdog
                   </span>
-                  <span className="text-[11px] text-ink-muted">
+                  <span className="text-xs text-ink-muted">
                     {isSandboxReady
-                      ? `Sandbox ativo (Atestação: ADMIN · Watchdog: ${sandboxPersona})`
+                      ? advancedData
+                        ? `Sandbox ativo (Atestação: ADMIN · Watchdog: ${sandboxPersona})`
+                        : "Sandbox pronto (operações automáticas em testnet)"
                       : isWalletReady
-                        ? "Carteira conectada (RBAC on-chain)"
-                        : "Modo leitura — ative Sandbox ou conecte carteira"}
+                        ? "Carteira conectada"
+                        : "Modo leitura — ative o Sandbox ou conecte sua carteira"}
                   </span>
                 </div>
 
                 {/* Destaque para Recuperação Institucional Manual quando pausado + saudável */}
                 {reserve.tokenPaused && reserve.healthy && (
-                  <div className="rounded-xl border border-success-border bg-success-soft p-3.5 space-y-2.5">
-                    <p className="text-ink font-semibold">
-                      Lastro restabelecido! Retomada exige governança manual (Privilégio Mínimo).
+                  <div className="rounded-xl border border-success-border bg-success-soft p-4 space-y-3">
+                    <p className="text-sm text-ink font-semibold">
+                      Lastro restabelecido! Retomada exige confirmação manual da governança.
                     </p>
-                    <p className="text-ink-secondary leading-relaxed">
-                      O contrato <code className="font-mono text-ink">ReserveAttestation</code> jamais chama{" "}
-                      <code className="font-mono text-ink">unpause()</code> automaticamente. Confirme a retomada manual abaixo para liberar novamente transferências e o mercado secundário.
+                    <p className="text-sm text-ink-secondary leading-relaxed">
+                      {advancedData ? (
+                        <>
+                          O contrato{" "}
+                          <code className="font-mono text-ink">
+                            ReserveAttestation
+                          </code>{" "}
+                          jamais chama{" "}
+                          <code className="font-mono text-ink">unpause()</code>{" "}
+                          automaticamente. Confirme abaixo para liberar
+                          novamente transferências e o mercado secundário.
+                        </>
+                      ) : (
+                        "Por segurança institucional, a reatestação não reativa o ativo automaticamente. Confirme abaixo para liberar novamente transferências e negociações."
+                      )}
                     </p>
                     <button
                       type="button"
                       disabled={!canManualUnpause || busyKey !== null}
                       onClick={handleManualUnpause}
-                      className="vault-btn-success w-full rounded-lg px-3.5 py-2 text-xs font-bold disabled:opacity-45 cursor-pointer"
+                      className="vault-btn-success w-full min-h-[44px] rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-45 cursor-pointer"
                     >
                       {busyKey === "manual-unpause"
-                        ? "Despausando token…"
-                        : `Despausar Token ${selectedToken} (Governança Manual)`}
+                        ? "Despausando ativo…"
+                        : `Despausar ${selectedToken} Manualmente`}
                     </button>
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     disabled={!canPublishAttestation || busyKey !== null}
                     onClick={() => handlePublishPreset("DEFICIT_95")}
-                    className="vault-btn-danger rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer"
+                    className="vault-btn-danger min-h-[44px] rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "attest-DEFICIT_95"
-                      ? "Publicando déficit…"
-                      : "Simular Déficit (95%) → Pausa Automática"}
+                      ? "Simulando déficit…"
+                      : "Simular Déficit (95%)"}
                   </button>
 
                   <button
                     type="button"
                     disabled={!canPublishAttestation || busyKey !== null}
                     onClick={() => handlePublishPreset("HEALTHY_100")}
-                    className="rounded-lg border border-success-border bg-success-soft px-3 py-2 text-xs font-semibold text-success-text hover:opacity-85 disabled:opacity-45 cursor-pointer"
+                    className="min-h-[44px] rounded-xl border border-success-border bg-success-soft px-4 py-3 text-sm font-semibold text-success-text hover:opacity-85 disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "attest-HEALTHY_100"
                       ? "Reatestando 100%…"
@@ -1228,7 +1548,7 @@ export function AuditAndProofsTab({
                     type="button"
                     disabled={!canPublishAttestation || busyKey !== null}
                     onClick={() => handlePublishPreset("HEALTHY_120")}
-                    className="rounded-lg border border-gold-border bg-gold-soft px-3 py-2 text-xs font-semibold text-gold hover:border-active disabled:opacity-45 cursor-pointer"
+                    className="min-h-[44px] rounded-xl border border-gold-border bg-gold-soft px-4 py-3 text-sm font-semibold text-gold hover:border-active disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "attest-HEALTHY_120"
                       ? "Reatestando 120%…"
@@ -1239,20 +1559,46 @@ export function AuditAndProofsTab({
                     type="button"
                     disabled={!canRunWatchdog || busyKey !== null}
                     onClick={handleWatchdog}
-                    className="vault-btn-secondary rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer"
+                    className="vault-btn-secondary min-h-[44px] rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-45 cursor-pointer"
                   >
                     {busyKey === "watchdog"
                       ? "Executando watchdog…"
-                      : "Executar Watchdog (checkAndEnforceReserve)"}
+                      : advancedData
+                        ? "Executar Watchdog (checkAndEnforceReserve)"
+                        : "Executar Watchdog de Lastro"}
                   </button>
+
+                  {/* Botão dedicado de Despausa Manual (visível sempre que o token estiver pausado mas ainda não no banner verde, ou como ação explícita) */}
+                  {reserve.tokenPaused && !reserve.healthy && (
+                    <button
+                      type="button"
+                      disabled={!canManualUnpause || busyKey !== null}
+                      onClick={handleManualUnpause}
+                      className="sm:col-span-2 vault-btn-warning min-h-[44px] rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-45 cursor-pointer"
+                    >
+                      {busyKey === "manual-unpause"
+                        ? "Despausando ativo…"
+                        : `Despausar ${selectedToken} Manualmente (Governança)`}
+                    </button>
+                  )}
                 </div>
 
-                <p className="text-[11px] text-ink-secondary leading-relaxed">
-                  <strong className="text-ink">Ciclo seguro:</strong> Simular déficit pausa{" "}
-                  <code className="font-mono text-ink">{selectedToken}</code> imediatamente na EVM. Reatestar em 100% ou 120% restaura o índice mas{" "}
-                  <strong className="text-ink">não despausa</strong> até a confirmação humana de{" "}
-                  <code className="font-mono text-ink">GOVERNANCE_ROLE</code>. O Watchdog é{" "}
-                  <em>permissionless</em> (qualquer persona ou carteira pode acioná-lo).
+                <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+                  <strong className="text-ink">Ciclo seguro:</strong> Simular
+                  déficit pausa{" "}
+                  <strong className="font-mono text-ink">
+                    {selectedToken}
+                  </strong>{" "}
+                  imediatamente. Reatestar em 100% ou 120% restaura o índice,
+                  mas <strong className="text-ink">não despausa</strong> até a
+                  confirmação humana da governança
+                  {advancedData && (
+                    <>
+                      {" "}
+                      (<code className="font-mono text-ink">GOVERNANCE_ROLE</code>)
+                    </>
+                  )}
+                  .
                 </p>
               </div>
 
@@ -1265,10 +1611,13 @@ export function AuditAndProofsTab({
               )}
             </div>
           ) : (
-            <p className="text-xs text-ink-secondary">
-              Carregando saúde do lastro em{" "}
-              <code className="font-mono text-ink">{reserveAddr}</code>…
-            </p>
+            <div className="space-y-3 animate-pulse">
+              <div className="h-24 rounded-xl bg-elevated-soft border border-subtle" />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="h-16 rounded-xl bg-elevated-soft border border-subtle" />
+                <div className="h-16 rounded-xl bg-elevated-soft border border-subtle" />
+              </div>
+            </div>
           )}
         </section>
       </div>
@@ -1278,54 +1627,78 @@ export function AuditAndProofsTab({
       {/* ===================================================================== */}
       <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div>
-          <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
-            Provas On-Chain Oficiais Sincronizadas
+          <h2 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+            Provas Oficiais Registradas na Rede
           </h2>
-          <p className="text-xs text-ink-secondary mt-0.5">
-            Evidências criptográficas de operações aprovadas, trilha auditável M1, liquidação DvP e transações revertidas on-chain (<code className="font-mono text-ink">status = 0</code>).
+          <p className="text-sm text-ink-secondary mt-0.5">
+            {advancedData ? (
+              <>
+                Evidências criptográficas de operações aprovadas, trilha
+                auditável M1, liquidação DvP e transações revertidas on-chain (
+                <code className="font-mono text-ink">status = 0</code>).
+              </>
+            ) : (
+              "Evidências auditáveis de transferências aprovadas, liquidação DvP e bloqueios aplicados automaticamente pelo protocolo."
+            )}
           </p>
         </div>
 
         {!deployment.proofs && !deployment.blockedProofs ? (
-          <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-5 text-xs text-ink-secondary">
-            Nenhuma prova oficial sincronizada para esta rede ainda. Execute{" "}
-            <code className="font-mono text-ink">GenerateProofs.s.sol</code>,{" "}
-            <code className="font-mono text-ink">scripts/broadcast-blocked-proof.sh</code> e{" "}
-            <code className="font-mono text-ink">npm run sync:deployments</code>.
+          <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-5 text-sm text-ink-secondary">
+            Nenhuma prova oficial sincronizada para esta rede ainda.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
             {/* Provas de Execução (P2P, M1, DvP) */}
             {deployment.proofs && (
               <>
-                <div className="rounded-xl border border-success-border bg-success-soft p-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="rounded-xl border border-success-border bg-success-soft p-4.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-ink">
                       Prova 1 · Transferência P2P Aprovada
                     </span>
-                    <span className="vault-btn-success rounded-full px-2.5 py-0.5 text-[10px] font-bold">
-                      SUCCESS
+                    <span className="vault-btn-success rounded-full px-3 py-0.5 text-xs font-bold">
+                      {advancedData ? "SUCCESS" : "APROVADA"}
                     </span>
                   </div>
                   <p className="text-ink-secondary leading-relaxed">
                     <span className="font-mono font-semibold text-ink">
-                      {formatTokenAmount(BigInt(deployment.proofs.proof1P2P.amount))} EURt
+                      {formatTokenAmount(
+                        BigInt(deployment.proofs.proof1P2P.amount),
+                      )}{" "}
+                      EURt
                     </span>{" "}
                     enviados de W1 para W2 com compliance 100% válido.
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-warning-border bg-warning-soft p-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="rounded-xl border border-warning-border bg-warning-soft p-4.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-ink">
                       Prova 2 · Auditoria Multi-Falha M1
                     </span>
-                    <span className="vault-btn-warning rounded-full px-2.5 py-0.5 text-[10px] font-bold font-mono">
-                      {deployment.proofs.proof2AuditM1.failureMaskHex}
+                    <span className="vault-btn-warning rounded-full px-3 py-0.5 text-xs font-bold font-mono">
+                      {advancedData
+                        ? deployment.proofs.proof2AuditM1.failureMaskHex
+                        : "2 regras"}
                     </span>
                   </div>
                   <p className="text-ink-secondary leading-relaxed">
-                    Evento <code className="font-mono text-ink">TransferAttemptBlocked</code> gravado para W6 → W8 (500 EURt): Carência + Concentração (máx.{" "}
+                    {advancedData ? (
+                      <>
+                        Evento{" "}
+                        <code className="font-mono text-ink">
+                          TransferAttemptBlocked
+                        </code>{" "}
+                        gravado para W6 → W8 (500 EURt): Carência + Concentração
+                        (máx.{" "}
+                      </>
+                    ) : (
+                      <>
+                        Bloqueio auditado para W6 → W8 (500 EURt): Carência ativa
+                        + Limite de concentração (máx.{" "}
+                      </>
+                    )}
                     <span className="font-mono font-semibold text-ink">
                       {formatTokenAmount(
                         BigInt(deployment.proofs.proof2AuditM1.maxAllowedAmount),
@@ -1336,13 +1709,15 @@ export function AuditAndProofsTab({
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-gold-border bg-gold-soft p-4 space-y-2 md:col-span-2">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="rounded-xl border border-gold-border bg-gold-soft p-4.5 space-y-2 md:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-ink">
-                      Prova 3 · Liquidação Atômica DvP (Oferta #{deployment.proofs.proof3DvP.offerId} / Bid #{deployment.proofs.proof3DvP.bidId})
+                      Prova 3 · Liquidação Atômica DvP (Oferta #
+                      {deployment.proofs.proof3DvP.offerId} / Proposta #
+                      {deployment.proofs.proof3DvP.bidId})
                     </span>
-                    <span className="vault-btn-gold rounded-full px-2.5 py-0.5 text-[10px] font-bold">
-                      SETTLED DvP
+                    <span className="vault-btn-gold rounded-full px-3 py-0.5 text-xs font-bold">
+                      {advancedData ? "SETTLED DvP" : "LIQUIDADA DvP"}
                     </span>
                   </div>
                   <p className="text-ink-secondary leading-relaxed">
@@ -1387,51 +1762,86 @@ export function AuditAndProofsTab({
                   item: deployment.blockedProofs.proofB1LockupRevert,
                 },
                 {
-                  title: "Prova B2 · Destinatário Não Cadastrado (W1 → W3)",
+                  title: "Prova B2 · Destinatário Sem KYC (W1 → W3)",
                   item: deployment.blockedProofs.proofB2UnregisteredRevert,
                 },
               ].map(({ title, item }) => {
                 const url =
                   item.explorerUrl ?? getExplorerTxUrl(chainId, item.txHash);
+                const simpleReason =
+                  BLOCKED_PROOF_REASON_SIMPLE[item.expectedError] ??
+                  "Regra de compliance violada";
+
                 return (
                   <div
                     key={title}
-                    className="rounded-xl border border-danger-border bg-danger-soft p-4 space-y-2"
+                    className="rounded-xl border border-danger-border bg-danger-soft p-4.5 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-ink">{title}</span>
-                      <span className="vault-btn-danger rounded-full px-2.5 py-0.5 text-[10px] font-bold font-mono">
-                        REVERTED (status = {item.status})
+                      <span className="vault-btn-danger rounded-full px-3 py-0.5 text-xs font-bold font-mono">
+                        {advancedData
+                          ? `REVERTED (status = ${item.status})`
+                          : "BLOQUEADA NA REDE"}
                       </span>
                     </div>
-                    <p className="text-ink-secondary leading-relaxed">
-                      Erro validado:{" "}
-                      <code className="font-mono font-semibold text-danger-text">
-                        {item.expectedError}
-                      </code>{" "}
-                      {item.errorSelector && (
-                        <span className="font-mono text-[11px] text-ink-muted">
-                          ({item.errorSelector})
-                        </span>
-                      )}{" "}
-                      · Bloco <span className="font-mono">#{item.blockNumber.toLocaleString("pt-BR")}</span> · Gas{" "}
-                      <span className="font-mono">{item.gasUsed.toLocaleString("pt-BR")}</span>
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] pt-1">
-                      <span className="text-ink">
-                        Tx: {shortenHash(item.txHash)}
-                      </span>
-                      {url && (
-                        <a
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-sans font-semibold text-danger-text underline hover:opacity-80"
-                        >
-                          Ver revert no explorador ↗
-                        </a>
-                      )}
-                    </div>
+
+                    {advancedData ? (
+                      <>
+                        <p className="text-ink-secondary leading-relaxed">
+                          Erro validado:{" "}
+                          <code className="font-mono font-semibold text-danger-text">
+                            {item.expectedError}
+                          </code>{" "}
+                          {item.errorSelector && (
+                            <span className="font-mono text-xs text-ink-muted">
+                              ({item.errorSelector})
+                            </span>
+                          )}{" "}
+                          · Bloco{" "}
+                          <span className="font-mono">
+                            #{item.blockNumber.toLocaleString("pt-BR")}
+                          </span>{" "}
+                          · Gas{" "}
+                          <span className="font-mono">
+                            {item.gasUsed.toLocaleString("pt-BR")}
+                          </span>
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 font-mono text-xs pt-1">
+                          <span className="text-ink">
+                            Tx: {shortenHash(item.txHash)}
+                          </span>
+                          {url && (
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-sans font-semibold text-danger-text underline hover:opacity-80"
+                            >
+                              Ver revert no explorador ↗
+                            </a>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-ink-secondary leading-relaxed">
+                          Motivo confirmado:{" "}
+                          <strong className="text-ink">{simpleReason}</strong>.
+                          Nenhum ativo foi movimentado.
+                        </p>
+                        {url && (
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-block text-xs font-semibold text-danger-text underline hover:opacity-80"
+                          >
+                            Ver comprovante público ↗
+                          </a>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1440,103 +1850,210 @@ export function AuditAndProofsTab({
       </section>
 
       {/* ===================================================================== */}
-      {/* 3. FEED DE EVENTOS ON-CHAIN (fetchLogsPaginated — 2 lotes AUD7-05)    */}
+      {/* 3. FEED DE EVENTOS ON-CHAIN (paginado resiliente + Carregar mais)     */}
       {/* ===================================================================== */}
       <section className="vault-card rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
+            <h2 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-ink">
               Trilha Auditável de Eventos On-Chain
             </h2>
-            <p className="text-xs text-ink-secondary mt-0.5">
-              Leitura paginada segura via <code className="font-mono text-ink">eth_getLogs</code> em janelas de 5.000 blocos (incluindo{" "}
-              <code className="font-mono text-ink">ReserveAttested</code> e{" "}
-              <code className="font-mono text-ink">AutoPauseTriggered</code>)
-              {eventsQuery.data && (
+            <p className="text-sm text-ink-secondary mt-0.5">
+              {advancedData ? (
                 <>
-                  {" "}
-                  (blocos{" "}
-                  <span className="font-mono text-ink">
-                    #{eventsQuery.data.scannedFromBlock.toLocaleString("pt-BR")}
-                  </span>{" "}
-                  →{" "}
-                  <span className="font-mono text-ink">
-                    #{eventsQuery.data.scannedToBlock.toLocaleString("pt-BR")}
-                  </span>
-                  )
+                  Leitura paginada segura via{" "}
+                  <code className="font-mono text-ink">eth_getLogs</code> com
+                  fallback resiliente e adaptação automática de janela
+                  {eventsQuery.data && (
+                    <>
+                      {" "}
+                      (janela recente{" "}
+                      <span className="font-mono text-ink">
+                        #
+                        {eventsQuery.data.scannedFromBlock.toLocaleString(
+                          "pt-BR",
+                        )}
+                      </span>{" "}
+                      →{" "}
+                      <span className="font-mono text-ink">
+                        #
+                        {eventsQuery.data.scannedToBlock.toLocaleString(
+                          "pt-BR",
+                        )}
+                      </span>
+                      {eventsQuery.data.genesisIncluded && deployedBlock !== null
+                        ? ` + deploy #${deployedBlock.toLocaleString("pt-BR")}`
+                        : ""}
+                      )
+                    </>
+                  )}
+                  .
                 </>
+              ) : (
+                "Histórico verificado de transferências, bloqueios, liquidações DvP e atualizações de lastro na rede."
               )}
-              .
             </p>
           </div>
           <button
             type="button"
-            onClick={() => eventsQuery.refetch()}
-            className="vault-btn-secondary rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
+            onClick={() => {
+              setExtraLogs([]);
+              setLoadMoreCursor(null);
+              setHasMoreOverride(null);
+              setLoadMoreError(null);
+              void eventsQuery.refetch();
+            }}
+            className="vault-btn-secondary min-h-[42px] rounded-xl px-4 py-2 text-sm font-semibold cursor-pointer shrink-0"
           >
-            {eventsQuery.isFetching ? "Lendo logs…" : "Recarregar Feed"}
+            {eventsQuery.isFetching ? "Atualizando…" : "Atualizar Feed"}
           </button>
         </div>
 
         {eventsQuery.data?.warning && (
-          <div className="rounded-xl border border-warning-border bg-warning-soft px-3.5 py-2.5 text-xs text-warning-text">
+          <div className="rounded-xl border border-warning-border bg-warning-soft px-4 py-3 text-sm text-warning-text">
             {eventsQuery.data.warning}
           </div>
         )}
 
-        {eventsQuery.isLoading ? (
-          <div className="vault-card-elevated rounded-xl p-6 text-center text-xs text-ink-secondary">
-            Consultando eventos recentes em janelas paginadas…
+        {eventsQuery.isError ? (
+          <div className="rounded-xl border border-danger-border bg-danger-soft p-5 text-sm text-danger-text flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <strong className="block font-semibold text-ink">
+                Não foi possível carregar a trilha de eventos agora.
+              </strong>
+              <span className="text-ink-secondary">
+                O provedor RPC da testnet pode estar temporariamente
+                congestionado. Clique ao lado para tentar novamente.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => eventsQuery.refetch()}
+              className="vault-btn-danger min-h-[40px] rounded-xl px-4 py-2 text-sm font-semibold cursor-pointer shrink-0"
+            >
+              Tentar novamente
+            </button>
           </div>
-        ) : !eventsQuery.data || eventsQuery.data.items.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-6 text-center text-xs text-ink-secondary">
-            Nenhum evento encontrado na janela consultada. Execute uma transferência, auditoria, atestação de lastro ou alteração de compliance para visualizar a trilha em tempo real.
+        ) : eventsQuery.isLoading ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Carregando eventos">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="vault-card-elevated rounded-xl p-4 space-y-2.5 animate-pulse"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-5 w-64 rounded-md bg-elevated" />
+                  <div className="h-4 w-32 rounded-md bg-elevated" />
+                </div>
+                <div className="h-4 w-full max-w-xl rounded-md bg-elevated" />
+              </div>
+            ))}
+          </div>
+        ) : visibleTimelineItems.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-strong bg-elevated-soft p-6 text-center text-sm text-ink-secondary">
+            Nenhum evento encontrado na janela consultada. Execute uma
+            transferência, auditoria ou atestação de lastro para visualizar a
+            trilha em tempo real.
           </div>
         ) : (
-          <ol className="space-y-3">
-            {eventsQuery.data.items.map((ev) => {
-              const url = getExplorerTxUrl(chainId, ev.txHash);
-              return (
-                <li
-                  key={ev.id}
-                  className="vault-card-elevated rounded-xl p-4 text-xs space-y-1.5 hover:border-strong transition-colors"
+          <div className="space-y-4">
+            <ol className="space-y-3">
+              {visibleTimelineItems.map((ev) => {
+                const url = getExplorerTxUrl(chainId, ev.txHash);
+                return (
+                  <li
+                    key={ev.id}
+                    className="vault-card-elevated rounded-xl p-4 sm:p-4.5 text-sm space-y-2 hover:border-strong transition-colors"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span
+                          className={`rounded-full px-3 py-0.5 text-xs font-bold ${ev.badgeCls}`}
+                        >
+                          {advancedData ? ev.badgeTechnical : ev.badgeSimple}
+                        </span>
+                        <strong className="text-ink">
+                          {advancedData ? ev.titleTechnical : ev.titleSimple}
+                        </strong>
+                      </div>
+                      <div className="flex items-center gap-2 font-mono text-xs text-ink-muted">
+                        {advancedData && (
+                          <>
+                            <span>
+                              Bloco #{ev.blockNumber.toLocaleString("pt-BR")}
+                            </span>
+                            {ev.timestamp > 0n && <span>·</span>}
+                          </>
+                        )}
+                        {ev.timestamp > 0n && (
+                          <span>{formatTimestampPtBr(ev.timestamp)}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-ink-secondary">
+                      <span>
+                        {advancedData ? ev.detailTechnical : ev.detailSimple}
+                      </span>
+                      {advancedData ? (
+                        url ? (
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono text-xs font-semibold text-gold hover:text-gold-hover hover:underline shrink-0"
+                          >
+                            {shortenHash(ev.txHash)} ↗
+                          </a>
+                        ) : (
+                          <span className="font-mono text-xs text-ink-muted shrink-0">
+                            {shortenHash(ev.txHash)}
+                          </span>
+                        )
+                      ) : (
+                        url && (
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs font-semibold text-gold hover:text-gold-hover hover:underline shrink-0"
+                          >
+                            Comprovante ↗
+                          </a>
+                        )
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+
+            {loadMoreError && (
+              <p className="text-xs sm:text-sm text-danger-text">
+                {loadMoreError}
+              </p>
+            )}
+
+            {(hasMoreToShowLocally || canLoadOlderBlocks) && (
+              <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
+                <span className="text-xs sm:text-sm text-ink-muted">
+                  Exibindo {visibleTimelineItems.length} de{" "}
+                  {timelineItems.length} eventos recuperados
+                </span>
+                <button
+                  type="button"
+                  disabled={isLoadingMore}
+                  onClick={handleLoadMoreEvents}
+                  className="vault-btn-secondary min-h-[42px] rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${ev.badgeCls}`}
-                      >
-                        {ev.badge}
-                      </span>
-                      <strong className="text-ink">{ev.title}</strong>
-                    </div>
-                    <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted">
-                      <span>Bloco #{ev.blockNumber.toLocaleString("pt-BR")}</span>
-                      <span>·</span>
-                      <span>{formatTimestampPtBr(ev.timestamp)}</span>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-ink-secondary">
-                    <span>{ev.detail}</span>
-                    {url ? (
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-[11px] font-semibold text-gold hover:text-gold-hover hover:underline shrink-0"
-                      >
-                        {shortenHash(ev.txHash)} ↗
-                      </a>
-                    ) : (
-                      <span className="font-mono text-[11px] text-ink-muted shrink-0">
-                        {shortenHash(ev.txHash)}
-                      </span>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+                  {isLoadingMore
+                    ? "Carregando histórico…"
+                    : hasMoreToShowLocally
+                      ? "Mostrar mais eventos"
+                      : "Carregar blocos mais antigos"}
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </section>
     </div>

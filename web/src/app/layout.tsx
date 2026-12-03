@@ -32,6 +32,15 @@ export const metadata: Metadata = {
     "Vault Engineering — Protocolo Institucional de Ativos Tokenizados Regulados (EURt · USDt · GBPt)",
   description:
     "Protótipo acadêmico de transferência regulada on-chain, compliance explicável e mercado secundário fechado (Base Sepolia L2 / Ethereum Sepolia L1).",
+  icons: {
+    icon: [
+      { url: "/vaultEngineering_logo.png", type: "image/png", sizes: "512x512" },
+    ],
+    shortcut: ["/vaultEngineering_logo.png"],
+    apple: [
+      { url: "/vaultEngineering_logo.png", type: "image/png", sizes: "180x180" },
+    ],
+  },
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("vault-eng-theme");var d=t?t==="dark":true;var r=document.documentElement;if(d){r.classList.add("dark");r.style.colorScheme="dark";}else{r.classList.remove("dark");r.style.colorScheme="light";}}catch(e){}})();`;

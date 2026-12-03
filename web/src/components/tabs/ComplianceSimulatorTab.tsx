@@ -20,12 +20,18 @@ import {
   isCoreProtocolDeployed,
 } from "@/config/contracts";
 import { decodeProtocolError } from "@/lib/errorDecoder";
-import { formatTimestampPtBr, formatTokenAmount, shortenAddress } from "@/lib/format";
+import {
+  formatTimestampPtBr,
+  formatTokenAmount,
+  shortenAddress,
+} from "@/lib/format";
 import {
   DEMO_PERSONA_CATALOG,
   DEMO_WALLET_IDS,
   callSandboxExecute,
+  formatPersonaRole,
 } from "@/lib/protocol";
+import { useAdvancedData } from "../PreferencesProvider";
 import {
   ActionFeedbackCard,
   EmptyDeploymentNotice,
@@ -33,17 +39,23 @@ import {
   type TabCommonProps,
 } from "./types";
 
-const IDENTITY_STATUS_META: Record<number, { label: string; cls: string }> = {
+const IDENTITY_STATUS_META: Record<
+  number,
+  { simple: string; technical: string; cls: string }
+> = {
   0: {
-    label: "NONE (Não cadastrada)",
+    simple: "Carteira sem KYC",
+    technical: "NONE (Não cadastrada)",
     cls: "bg-elevated text-ink-secondary border border-subtle",
   },
   1: {
-    label: "APPROVED",
+    simple: "Aprovada",
+    technical: "APPROVED",
     cls: "bg-success-soft text-success-text border border-success-border",
   },
   2: {
-    label: "REVOKED",
+    simple: "Revogada",
+    technical: "REVOKED",
     cls: "bg-danger-soft text-danger-text border border-danger-border",
   },
 };
@@ -57,6 +69,7 @@ export function ComplianceSimulatorTab({
   refreshNonce,
   onRefreshGlobal,
 }: TabCommonProps) {
+  const { advancedData } = useAdvancedData();
   const isDeployed = isCoreProtocolDeployed(chainId);
   const contracts = getContractsForChain(chainId);
   const demoWallets = getDemoWalletsForChain(chainId);
@@ -285,7 +298,8 @@ export function ComplianceSimulatorTab({
         setFeedback({
           kind: "success",
           title: successTitle,
-          message: "Alteração administrativa confirmada on-chain pela carteira conectada.",
+          message:
+            "Alteração administrativa confirmada na rede pela carteira conectada.",
           txHash,
           explorerUrl: getExplorerTxUrl(chainId, txHash),
         });
@@ -337,41 +351,56 @@ export function ComplianceSimulatorTab({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-ink">
-                Painel de Compliance &amp; Identidades Técnicas (W1..W9)
+              <h2 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+                Painel de Compliance &amp; Carteiras Sintéticas (W1..W9)
               </h2>
-              <span className="inline-flex items-center rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-success-text border border-success-border">
-                Zero PII On-Chain · LGPD
+              <span className="inline-flex items-center rounded-full bg-success-soft px-3 py-0.5 text-xs font-semibold text-success-text border border-success-border">
+                Zero PII · LGPD
               </span>
             </div>
-            <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
-              Os apelidos <code className="font-mono text-ink">W1..W9</code> existem apenas na interface off-chain. Na blockchain, o{" "}
-              <code className="font-mono text-ink">IdentityRegistry</code> armazena somente endereço EVM, status técnico, código ISO numérico, carência e validade KYC.
+            <p className="text-sm text-ink-secondary mt-1.5 leading-relaxed">
+              {advancedData ? (
+                <>
+                  Os apelidos <code className="font-mono text-ink">W1..W9</code>{" "}
+                  existem apenas na interface off-chain. Na blockchain, o{" "}
+                  <code className="font-mono text-ink">IdentityRegistry</code>{" "}
+                  armazena somente endereço EVM, status técnico, código ISO
+                  numérico, carência e validade KYC.
+                </>
+              ) : (
+                "Gerencie aprovação KYC, renovação de validade, períodos de carência e políticas globais das carteiras de demonstração sem expor dados pessoais."
+              )}
             </p>
           </div>
 
           <button
             type="button"
             onClick={() => simQuery.refetch()}
-            className="vault-btn-secondary rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
+            className="vault-btn-secondary min-h-[42px] rounded-xl px-4 py-2 text-sm font-semibold cursor-pointer shrink-0"
           >
             {simQuery.isFetching ? "Sincronizando…" : "Atualizar Estados"}
           </button>
         </div>
 
         {/* Controles Globais: Pausa EURt e Jurisdição 999 */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-3 border-t border-subtle">
-          <div className="vault-card-elevated rounded-xl p-4 flex items-center justify-between gap-3">
-            <div className="text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-subtle">
+          <div className="vault-card-elevated rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm">
               <div className="font-semibold text-ink">
                 Pausa Emergencial do Ativo EURt
               </div>
-              <div className="text-ink-secondary mt-0.5">
+              <div className="text-ink-secondary mt-1">
                 Estado atual:{" "}
                 <strong
-                  className={eurtPaused ? "text-danger-text" : "text-success-text"}
+                  className={
+                    eurtPaused ? "text-danger-text" : "text-success-text"
+                  }
                 >
-                  {eurtPaused ? "PAUSADO (TOKEN_PAUSED)" : "ATIVO"}
+                  {eurtPaused
+                    ? advancedData
+                      ? "PAUSADO (TOKEN_PAUSED)"
+                      : "PAUSADO"
+                    : "ATIVO"}
                 </strong>
               </div>
             </div>
@@ -392,7 +421,7 @@ export function ComplianceSimulatorTab({
                   eurtPaused ? "EURt despausado!" : "EURt pausado!",
                 )
               }
-              className={`rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
+              className={`min-h-[42px] rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
                 eurtPaused ? "vault-btn-success" : "vault-btn-danger"
               }`}
             >
@@ -404,12 +433,14 @@ export function ComplianceSimulatorTab({
             </button>
           </div>
 
-          <div className="vault-card-elevated rounded-xl p-4 flex items-center justify-between gap-3">
-            <div className="text-xs">
+          <div className="vault-card-elevated rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm">
               <div className="font-semibold text-ink">
-                Política de Jurisdição Restrita (ISO 999)
+                {advancedData
+                  ? "Política de Jurisdição Restrita (ISO 999)"
+                  : "Política de Jurisdição Restrita (999)"}
               </div>
-              <div className="text-ink-secondary mt-0.5">
+              <div className="text-ink-secondary mt-1">
                 Estado atual:{" "}
                 <strong
                   className={
@@ -444,15 +475,19 @@ export function ComplianceSimulatorTab({
                     : "Jurisdição 999 bloqueada!",
                 )
               }
-              className={`rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
+              className={`min-h-[42px] rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-45 cursor-pointer shrink-0 ${
                 jur999Allowed ? "vault-btn-danger" : "vault-btn-gold"
               }`}
             >
               {busyKey === "toggleJur999"
                 ? "Executando…"
                 : jur999Allowed
-                  ? "Bloquear ISO 999"
-                  : "Permitir ISO 999"}
+                  ? advancedData
+                    ? "Bloquear ISO 999"
+                    : "Bloquear Jurisdição 999"
+                  : advancedData
+                    ? "Permitir ISO 999"
+                    : "Permitir Jurisdição 999"}
             </button>
           </div>
         </div>
@@ -461,15 +496,15 @@ export function ComplianceSimulatorTab({
       {/* Tabela Ao Vivo das 9 Carteiras Sintéticas */}
       <section className="vault-card rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-elevated-soft border-b border-subtle text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-elevated-soft border-b border-subtle text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
               <tr>
-                <th className="px-4 py-3.5">Carteira (Sintética)</th>
-                <th className="px-3 py-3.5">Status &amp; Elegibilidade</th>
-                <th className="px-3 py-3.5">Jurisdição / Carência</th>
-                <th className="px-3 py-3.5">Saldos (EURt · USDt · GBPt)</th>
-                <th className="px-3 py-3.5">Escrow</th>
-                <th className="px-4 py-3.5 text-right">Controles de Compliance</th>
+                <th className="px-4 py-4">Carteira</th>
+                <th className="px-3.5 py-4">Status &amp; Elegibilidade</th>
+                <th className="px-3.5 py-4">Jurisdição / Carência</th>
+                <th className="px-3.5 py-4">Saldos (EURt · USDt · GBPt)</th>
+                <th className="px-3.5 py-4">Custódia</th>
+                <th className="px-4 py-4 text-right">Ações de Compliance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-subtle">
@@ -485,55 +520,72 @@ export function ComplianceSimulatorTab({
                     ? row.jurisdiction
                     : (row.meta?.defaultJurisdiction ?? 76);
 
+                const rawJurLabel = formatJurisdictionLabel(row.jurisdiction);
+                const cleanJurLabel = advancedData
+                  ? rawJurLabel
+                  : rawJurLabel.replace(/\s*\(ISO\s*\d+\)/gi, "");
+
                 return (
                   <tr
                     key={row.id}
                     className="hover:bg-elevated-soft/55 transition-colors align-top"
                   >
-                    <td className="px-4 py-3.5">
-                      <div className="font-mono font-bold text-ink">{row.id}</div>
-                      <div className="font-mono text-[11px] text-ink-muted">
-                        {shortenAddress(row.address)}
+                    <td className="px-4 py-4">
+                      <div className="font-mono text-base font-bold text-ink">
+                        {row.id}
                       </div>
-                      <div className="text-[10px] text-ink-secondary mt-0.5 max-w-[190px]">
-                        {row.meta?.role}
-                      </div>
+                      {advancedData && (
+                        <div className="font-mono text-xs text-ink-muted mt-0.5">
+                          {shortenAddress(row.address)}
+                        </div>
+                      )}
+                      {row.meta?.role && (
+                        <div className="text-xs text-ink-secondary mt-1 max-w-[210px] leading-snug">
+                          {formatPersonaRole(row.meta.role, advancedData)}
+                        </div>
+                      )}
                     </td>
 
-                    <td className="px-3 py-3.5 space-y-1.5">
+                    <td className="px-3.5 py-4 space-y-2">
                       <span
-                        className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}
+                        className={`inline-block rounded-full px-3 py-0.5 text-xs font-bold ${statusMeta.cls}`}
                       >
-                        {statusMeta.label}
+                        {advancedData
+                          ? statusMeta.technical
+                          : statusMeta.simple}
                       </span>
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap gap-1.5">
                         <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold border ${
+                          className={`rounded-md px-2 py-0.5 text-xs font-semibold border ${
                             row.isEffectiveApproved
                               ? "bg-success-soft text-success-text border-success-border"
                               : "bg-elevated text-ink-secondary border-subtle"
                           }`}
                         >
-                          Efetiva: {row.isEffectiveApproved ? "Sim" : "Não"}
+                          {advancedData
+                            ? `Efetiva: ${row.isEffectiveApproved ? "Sim" : "Não"}`
+                            : row.isEffectiveApproved
+                              ? "Elegível"
+                              : "Bloqueada"}
                         </span>
                         {row.isKycExpired && (
-                          <span className="rounded-md bg-warning-soft border border-warning-border px-1.5 py-0.5 text-[10px] font-semibold text-warning-text">
+                          <span className="rounded-md bg-warning-soft border border-warning-border px-2 py-0.5 text-xs font-semibold text-warning-text">
                             KYC Expirado
                           </span>
                         )}
                       </div>
                       {row.kycExpiresAt > 0n && (
-                        <div className="text-[10px] text-ink-muted">
+                        <div className="text-xs text-ink-muted">
                           Validade: {formatTimestampPtBr(row.kycExpiresAt)}
                         </div>
                       )}
                     </td>
 
-                    <td className="px-3 py-3.5 space-y-1">
+                    <td className="px-3.5 py-4 space-y-1.5">
                       <div className="font-medium text-ink">
-                        {formatJurisdictionLabel(row.jurisdiction)}
+                        {cleanJurLabel}
                       </div>
-                      <div className="text-[11px] text-ink-secondary">
+                      <div className="text-xs text-ink-secondary">
                         Carência:{" "}
                         {lockupRemaining > 0n ? (
                           <span className="font-mono font-semibold text-warning-text">
@@ -545,7 +597,7 @@ export function ComplianceSimulatorTab({
                       </div>
                     </td>
 
-                    <td className="px-3 py-3.5 font-mono text-[11px] space-y-0.5">
+                    <td className="px-3.5 py-4 font-mono text-xs sm:text-sm space-y-1">
                       <div>
                         <span className="text-ink-muted">EURt:</span>{" "}
                         <strong className="text-ink">
@@ -566,7 +618,7 @@ export function ComplianceSimulatorTab({
                       </div>
                     </td>
 
-                    <td className="px-3 py-3.5 font-mono text-[11px] space-y-0.5">
+                    <td className="px-3.5 py-4 font-mono text-xs sm:text-sm space-y-1">
                       <div>
                         <span className="text-ink-muted">EURt:</span>{" "}
                         <span className="text-gold font-semibold">
@@ -581,8 +633,8 @@ export function ComplianceSimulatorTab({
                       </div>
                     </td>
 
-                    <td className="px-4 py-3.5 text-right">
-                      <div className="flex flex-wrap justify-end gap-1.5">
+                    <td className="px-4 py-4 text-right">
+                      <div className="flex flex-wrap justify-end gap-2">
                         {row.status !== 2 && row.status !== 0 && (
                           <button
                             type="button"
@@ -601,14 +653,19 @@ export function ComplianceSimulatorTab({
                                     address: contracts.identityRegistry!,
                                     abi: IdentityRegistryAbi,
                                     functionName: "revokeIdentity",
-                                    args: [row.address as Address, `DEMO_REVOKE_${row.id}`],
+                                    args: [
+                                      row.address as Address,
+                                      `DEMO_REVOKE_${row.id}`,
+                                    ],
                                   }),
-                                `${row.id} revogada no IdentityRegistry!`,
+                                `${row.id} revogada com sucesso!`,
                               )
                             }
-                            className="vault-btn-danger rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                            className="vault-btn-danger min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold disabled:opacity-45 cursor-pointer"
                           >
-                            Revogar
+                            {busyKey === `revoke-${row.id}`
+                              ? "Revogando…"
+                              : "Revogar"}
                           </button>
                         )}
 
@@ -621,12 +678,14 @@ export function ComplianceSimulatorTab({
                               {
                                 action: "approveIdentity",
                                 wallet: row.address,
-                                jurisdiction: defaultJur === 999 ? 76 : defaultJur,
+                                jurisdiction:
+                                  defaultJur === 999 ? 76 : defaultJur,
                                 lockupSeconds: 0,
                                 kycDays: 365,
                               },
                               () => {
-                                const expiry = getSafeActionNowTs() + 365n * 86_400n;
+                                const expiry =
+                                  getSafeActionNowTs() + 365n * 86_400n;
                                 return writeContractAsync({
                                   chainId,
                                   address: contracts.identityRegistry!,
@@ -643,9 +702,11 @@ export function ComplianceSimulatorTab({
                               `${row.id} aprovada/reabilitada (+365d KYC)!`,
                             )
                           }
-                          className="vault-btn-success rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                          className="vault-btn-success min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold disabled:opacity-45 cursor-pointer"
                         >
-                          Aprovar
+                          {busyKey === `approve-${row.id}`
+                            ? "Aprovando…"
+                            : "Aprovar"}
                         </button>
 
                         {row.status !== 0 && (
@@ -675,9 +736,11 @@ export function ComplianceSimulatorTab({
                                   `KYC de ${row.id} renovado (+365d)!`,
                                 )
                               }
-                              className="rounded-lg border border-gold-border bg-gold-soft px-2.5 py-1 text-[11px] font-semibold text-gold hover:border-active disabled:opacity-45 cursor-pointer"
+                              className="min-h-[36px] rounded-lg border border-gold-border bg-gold-soft px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-gold hover:border-active disabled:opacity-45 cursor-pointer"
                             >
-                              +365d KYC
+                              {busyKey === `renew-${row.id}`
+                                ? "Renovando…"
+                                : "+365d KYC"}
                             </button>
 
                             <button
@@ -685,7 +748,9 @@ export function ComplianceSimulatorTab({
                               disabled={!canWriteAdmin || busyKey !== null}
                               onClick={() => {
                                 const apply = lockupRemaining === 0n;
-                                const seconds = apply ? 12 * 86400 + 4 * 3600 : 0;
+                                const seconds = apply
+                                  ? 12 * 86400 + 4 * 3600
+                                  : 0;
                                 return runAdminAction(
                                   `lockup-${row.id}`,
                                   {
@@ -701,7 +766,10 @@ export function ComplianceSimulatorTab({
                                       functionName: "setLockup",
                                       args: [
                                         row.address as Address,
-                                        apply ? getSafeActionNowTs() + BigInt(seconds) : 0n,
+                                        apply
+                                          ? getSafeActionNowTs() +
+                                            BigInt(seconds)
+                                          : 0n,
                                       ],
                                     }),
                                   apply
@@ -709,11 +777,13 @@ export function ComplianceSimulatorTab({
                                     : `Carência zerada em ${row.id}!`,
                                 );
                               }}
-                              className="vault-btn-secondary rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                              className="vault-btn-secondary min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold disabled:opacity-45 cursor-pointer"
                             >
-                              {lockupRemaining > 0n
-                                ? "Zerar Carência"
-                                : "Aplicar Carência"}
+                              {busyKey === `lockup-${row.id}`
+                                ? "Atualizando…"
+                                : lockupRemaining > 0n
+                                  ? "Zerar Carência"
+                                  : "Aplicar Carência"}
                             </button>
                           </>
                         )}
